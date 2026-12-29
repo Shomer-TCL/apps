@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manual-only, transient and offline QA. Never uploads an APK, source, media, or key.
+# Manual-only offline QA. Export only the verified unsigned APK and proof.
 set -euo pipefail
 src="$(cd -- "$(dirname -- "$0")" && pwd)"
 test -n "$RUNNER_TEMP"
@@ -14,7 +14,7 @@ cleanup() {
  fi
  if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" 2>/dev/null || true; fi
  if [[ -x "$base/sdk/platform-tools/adb" ]]; then "$base/sdk/platform-tools/adb" kill-server >/dev/null 2>&1 || true; fi
- # All third-party files and ephemeral private signing material remain in a fresh runner temp dir.
+ # Build files and ephemeral private signing material remain in a fresh runner temp dir.
  rm -rf -- "$base"
  exit "$status"
 }
@@ -117,12 +117,14 @@ echo 'PASS: guest external IPv4/IPv6 egress denied before APK install.'
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
  "$ADB" shell settings put global "$setting" 0
 done
-# Ephemeral per-run key; no production key, APK uploading or publication.
+# Ephemeral per-run key; never export this key or the disposable signed APK.
 keytool -genkeypair -alias offline -keystore "$base/local-test.jks" -storepass disposable123 -keypass disposable123 -dname 'CN=Disposable Offline UI Test' -keyalg RSA -keysize 2048 -validity 2 -storetype PKCS12 >/dev/null
 chmod 600 "$base/local-test.jks"
 "$bt/zipalign" -f 4 "$base/work/candidate-unsigned.apk" "$base/aligned.apk"
 "$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/test.apk" "$base/aligned.apk"
 "$bt/apksigner" verify "$base/test.apk"
+"$bt/zipalign" -c 4 "$base/aligned.apk"
+sha256sum "$base/work/candidate-unsigned.apk" "$base/aligned.apk" "$base/test.apk" > "$base/before-test.sha256"
 fence
 "$ADB" install "$base/test.apk"
 for density in 120 160; do
@@ -145,3 +147,8 @@ for density in 120 160; do
  python3 "$src/fixture-db.py" verify "$base/after-$density.db"
 done
 echo 'PASS: two offline Android 11 keypad layouts, synthetic-only station selections and no actual station activation.'
+
+# This gate executes only after both UI runs, fixture checks, and fences succeed.
+sha256sum -c "$base/before-test.sha256"
+fence
+python3 "$src/release-proof.py" create "$base/work/candidate-unsigned.apk" "$base/aligned.apk" "$base/test.apk" "$bt" "$RUNNER_TEMP/jstream-proof"

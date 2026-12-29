@@ -31,20 +31,63 @@ def txt(name):
  return lambda n:n.get('text','').strip().lower()==name.lower()
 def has(nodes,f):return bool(matches(nodes,f))
 def focus_is(nodes,f):return any(f(n) and (n.get('focused')=='true' or n.get('selected')=='true') for n in nodes)
-def focus(f,label):
+def focus(f,label,strict=False):
+ def at_target(nodes):
+  return any(f(v) and v.get('focused')=='true' for v in nodes) if strict else focus_is(nodes,f)
  n=tree()
- if focus_is(n,f):
+ if at_target(n):
   print('PASS: exact focus/selection',label,flush=True);return
  # Only actual D-pad directions, never taps. Re-sample after each step.
  for direction in ['KEYCODE_DPAD_DOWN']*7+['KEYCODE_DPAD_UP']*7+['KEYCODE_DPAD_RIGHT']*6+['KEYCODE_DPAD_LEFT']*6+['KEYCODE_DPAD_DOWN']*5:
   key(direction); n=tree()
-  if focus_is(n,f):
+  if at_target(n):
    print('PASS: exact focus/selection',label,flush=True);return
  printui(n)
  raise AssertionError('cannot focus '+label)
-nodes=wait(lambda n:has(n,txt('Yes')) or has(n,rid('stationButton')),'first-run disclaimer or Home')
-if has(nodes,txt('Yes')):
- focus(txt('Yes'),'disclaimer Yes');key('KEYCODE_DPAD_CENTER')
+# Android 11 may interpose its legacy target-SDK permission review and its
+# old-version warning before the app opens. Navigate only exact system-owned
+# controls via physical D-pad; do not click/toggle permission rows or use pm grant.
+def permission_continue(n):
+ return (n.get('package')=='com.android.permissioncontroller'
+         and n.get('resource-id')=='com.android.permissioncontroller:id/continue_button'
+         and n.get('class')=='android.widget.Button' and txt('Continue')(n))
+def old_version_ok(n):
+ return (n.get('package')=='android' and n.get('resource-id')=='android:id/button1'
+         and n.get('class')=='android.widget.Button' and txt('OK')(n))
+def old_version_dialog(nodes):
+ return has(nodes,old_version_ok) and any(
+  n.get('package')=='android' and n.get('resource-id')=='android:id/message'
+  and n.get('text','').strip().startswith('This app was built for an older version of Android')
+  for n in nodes)
+def app_yes(n):
+ return n.get('package')=='com.shomer.jstream' and txt('Yes')(n)
+def app_home(n):
+ return n.get('package')=='com.shomer.jstream' and rid('stationButton')(n)
+def initial_surface(nodes):
+ return has(nodes,permission_continue) or old_version_dialog(nodes) or has(nodes,app_yes) or has(nodes,app_home)
+handled=set()
+for _ in range(4):
+ nodes=wait(initial_surface,'Android system review/warning, app disclaimer or Home')
+ if has(nodes,permission_continue):
+  assert 'permissions' not in handled,'repeated Android permission review'
+  handled.add('permissions')
+  focus(permission_continue,'Android legacy permissions Continue (unchanged default permissions)',strict=True)
+  key('KEYCODE_DPAD_CENTER')
+  wait(lambda n:not has(n,permission_continue),'legacy permission review dismissed')
+ elif old_version_dialog(nodes):
+  assert 'warning' not in handled,'repeated Android old-version warning'
+  handled.add('warning')
+  focus(old_version_ok,'Android old-version warning OK',strict=True)
+  key('KEYCODE_DPAD_CENTER')
+  wait(lambda n:not old_version_dialog(n),'old-version warning dismissed')
+ elif has(nodes,app_yes):
+  assert 'disclaimer' not in handled,'repeated app disclaimer'
+  handled.add('disclaimer')
+  focus(app_yes,'JStream disclaimer Yes',strict=True)
+  key('KEYCODE_DPAD_CENTER')
+  wait(lambda n:not has(n,app_yes),'app disclaimer dismissed')
+ else:
+  break
 nodes=wait(lambda n:has(n,rid('stationButton')) and has(n,rid('flipMenu')) and has(n,rid('playButton')),'Home keypad surface')
 focus(rid('playButton'),'Play (do not activate)')
 focus(rid('stationButton'),'Stations');key('KEYCODE_DPAD_CENTER')

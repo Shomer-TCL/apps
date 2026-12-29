@@ -23,8 +23,10 @@ def button(id,text, width='0.0dp',height='38.0dp'):
 def row():
  return new('LinearLayout',orientation='horizontal',layout_width='match_parent',layout_height='wrap_content')
 # Separate app ID and app-local custom intent actions; preserve class namespace, original
-# publisher links and actual Google Play billing requests.
+# publisher links and all actual service-access behavior.
 edit('AndroidManifest.xml',lambda s:once(s,'package="com.android.cts.jstream"','package="com.shomer.jstream"'))
+# The exact upstream has no billing client, SKU or purchase implementation. Remove only the unused declaration.
+edit('AndroidManifest.xml',lambda s:once(s,'    <uses-permission android:name="com.android.vending.BILLING"/>\n',''))
 for p in list(root.glob('smali/com/brochos/jstream/**/*.smali'))+[root/'AndroidManifest.xml']:
  s=p.read_text(); t=s
  for x in ('ACTION_PLAY','ACTION_STOP','streamer','ping'):

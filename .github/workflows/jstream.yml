@@ -21,4 +21,15 @@ jobs:
           java-version: '21'
       - name: Build locally on runner and test with guest egress denied
         run: bash 'mod jstream/ci.sh'
-      # Deliberately no upload-artifact, release, production key, or cache steps.
+      - name: Upload verified unsigned candidate and proof
+        if: ${{ success() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jstream-unsigned-tested-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/jstream-proof/jstream-unsigned.apk
+            ${{ runner.temp }}/jstream-proof/proof.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      # No disposable signed APK/key, decompiled source, actual media, release, or production signing.

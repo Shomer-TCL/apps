@@ -18,15 +18,23 @@ print('PASS: all 1041 existing compiled resource IDs and names; exactly three ne
 m0=E.parse(a/'AndroidManifest.xml').getroot();m1=E.parse(b/'AndroidManifest.xml').getroot()
 assert m0.get('package')=='com.android.cts.jstream' and m1.get('package')=='com.shomer.jstream'
 perm=lambda m:{p.get(A+'name') for p in m.findall('uses-permission')}
-assert perm(m1)==perm(m0)|{'com.shomer.jstream.PRIVATE_PLAYBACK'} and 'com.android.vending.BILLING' in perm(m1)
+billing='com.android.vending.BILLING'
+assert billing in perm(m0) and billing not in perm(m1)
+assert perm(m1)==(perm(m0)-{billing})|{'com.shomer.jstream.PRIVATE_PLAYBACK'}
+# Verify no actual Billing client/service or purchase/SKU functionality in original decoded code/resources.
+pattern=re.compile(r'IInAppBillingService|BillingClient|purchaseToken|isBillingSupported|getSkuDetails|queryPurchases|launchBillingFlow|com\.android\.vending\.BILLING|subscription|donation',re.I)
+for directory in [a/'smali',a/'res']:
+ for source in directory.rglob('*'):
+  if source.is_file() and source.suffix in {'.xml','.smali','.json','.txt'}:
+   assert not pattern.search(source.read_text(errors='replace')), source
 signature=m1.find('permission')
 assert signature.get(A+'name')=='com.shomer.jstream.PRIVATE_PLAYBACK' and signature.get(A+'protectionLevel')=='signature'
 badging=subprocess.check_output([str(bt/'aapt'),'dump','badging',str(apk)],text=True)
 assert "package: name='com.shomer.jstream' versionCode='38' versionName='2.1.7'" in badging
 assert "sdkVersion:'11'" in badging and "targetSdkVersion:'21'" in badging
 assert "launchable-activity: name='com.brochos.jstream.activity.HomeActivity'" in badging
-assert "uses-permission: name='com.android.vending.BILLING'" in badging
-print('PASS: exact manifest/package/version and original permissions')
+assert "uses-permission: name='com.android.vending.BILLING'" not in badging
+print('PASS: exact manifest/package/version and all permissions except unused Billing; private playback permission added')
 srv=next(x for x in m1.find('application').findall('service') if x.get(A+'name')=='com.brochos.jstream.streamer.Streamer')
 assert srv.get(A+'exported')=='false'
 print('PASS: private playback service')
@@ -35,7 +43,7 @@ for p in ['res/raw/stations.json','res/raw/gtm_analytics','res/xml/allowed_media
 print('PASS: vendor station data, ad analytics, media-browser caller whitelist and policy, and settings unchanged')
 changed=[str(p.relative_to(a)) for p in a.rglob('*') if p.is_file() and (not (b/p.relative_to(a)).is_file() or p.read_bytes()!=(b/p.relative_to(a)).read_bytes())]
 assert not any('billing' in p.lower() or '/vending/' in p.lower() or '/iap/' in p.lower() for p in changed)
-print('PASS: no billing-related classes changed; original billing declaration retained')
+print('PASS: no actual billing functions found or changed; unused legacy permission removed')
 sm=read(b/'smali/com/brochos/jstream/streamer/Streamer.smali')
 assert sm.index('registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;Ljava/lang/String;Landroid/os/Handler;)')<sm.index('const-string v1, "android.media.AUDIO_BECOMING_NOISY"')
 assert sm.index('const-string v1, "android.net.conn.CONNECTIVITY_CHANGE"')<sm.index('registerReceiver(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)')
