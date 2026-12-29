@@ -4,12 +4,16 @@
 
 # interfaces
 .implements Landroid/support/v7/a/e;
+.implements Landroid/view/View$OnClickListener;
 .implements Lcom/brochos/jstream/b/a;
 .implements Lcom/brochos/jstream/c/d;
 .implements Lcom/brochos/jstream/d/c;
 
 
 # instance fields
+.field private shomerMenuOpen:Z
+.field private shomerMenuOrigin:Z
+.field private shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
 .field public j:Ljava/util/concurrent/ConcurrentHashMap;
 
 .field public k:Ljava/lang/String;
@@ -294,7 +298,7 @@
 
     invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/StationActivity;->setContentView(I)V
 
-    invoke-static {p0}, Lcom/brochos/jstream/activity/FlipMenu;->bind(Landroid/app/Activity;)V
+    invoke-direct {p0}, Lcom/brochos/jstream/activity/StationActivity;->bindShomerMenu()V
 
     .line 53
     const/4 v0, 0x3
@@ -334,12 +338,7 @@
 
     .line 61
     :cond_1
-    invoke-virtual {p0}, Lcom/brochos/jstream/activity/StationActivity;->h()Landroid/support/v7/a/a;
-
-    move-result-object v2
-
-    .line 63
-    invoke-virtual {v2, v6}, Landroid/support/v7/a/a;->a(Z)V
+    const/4 v2, 0x0
 
     .line 65
     new-instance v0, Lcom/brochos/jstream/activity/m;
@@ -388,11 +387,6 @@
 
     .line 85
     :cond_2
-    invoke-virtual {p0}, Lcom/brochos/jstream/activity/StationActivity;->h()Landroid/support/v7/a/a;
-
-    move-result-object v0
-
-    invoke-virtual {v0, v6}, Landroid/support/v7/a/a;->a(Z)V
 
     .line 87
     invoke-virtual {p0, v1}, Lcom/brochos/jstream/activity/StationActivity;->setResult(I)V
@@ -400,6 +394,19 @@
     .line 89
     invoke-virtual {p0}, Lcom/brochos/jstream/activity/StationActivity;->m()V
 
+    invoke-virtual {p0}, Landroid/app/Activity;->getIntent()Landroid/content/Intent;
+    move-result-object v0
+    const-string v1, "shomerOpenMenu"
+    const/4 v2, 0x0
+    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->getBooleanExtra(Ljava/lang/String;Z)Z
+    move-result v0
+    iput-boolean v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOrigin:Z
+    if-eqz p1, :initial_menu
+    const-string v1, "shomerMenuOpen"
+    invoke-virtual {p1, v1, v0}, Landroid/os/Bundle;->getBoolean(Ljava/lang/String;Z)Z
+    move-result v0
+    :initial_menu
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/StationActivity;->showShomerMenu(Z)V
     .line 90
     return-void
 .end method
@@ -499,4 +506,265 @@
         0x102002c -> :sswitch_0
         0x7f0e008e -> :sswitch_1
     .end sparse-switch
+.end method
+
+.method public dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    .locals 3
+    iget-object v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-nez v0, :ready
+    new-instance v0, Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    invoke-direct {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;-><init>()V
+    iput-object v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    :ready
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
+    move-result v1
+    const/4 v2, 0
+    invoke-static {v1, v2}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->kind(IZ)I
+    move-result v1
+    invoke-virtual {v0, p1, v1}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->track(Landroid/view/KeyEvent;I)I
+    move-result v1
+    if-ltz v1, :pass
+    if-eqz v1, :consume
+    invoke-virtual {p0, v1}, Lcom/brochos/jstream/activity/StationActivity;->shomerSoftAction(I)V
+    :consume
+    const/4 v0, 0x1
+    return v0
+    :pass
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    move-result v0
+    return v0
+.end method
+
+.method public onWindowFocusChanged(Z)V
+    .locals 1
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->onWindowFocusChanged(Z)V
+    if-nez p1, :done
+    iget-object v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-eqz v0, :done
+    invoke-virtual {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->clear()V
+    :done
+    return-void
+.end method
+
+.method protected onPause()V
+    .locals 1
+    invoke-super {p0}, Lcom/brochos/jstream/activity/a;->onPause()V
+    iget-object v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-eqz v0, :done
+    invoke-virtual {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->clear()V
+    :done
+    return-void
+.end method
+
+.method private bindShomerMenu()V
+    .locals 4
+    const/16 v0, 0x8
+    new-array v0, v0, [I
+    fill-array-data v0, :keys
+    const/4 v1, 0x0
+    :loop
+    array-length v2, v0
+    if-ge v1, v2, :done
+    aget v2, v0, v1
+    invoke-virtual {p0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v3
+    if-eqz v3, :next
+    invoke-virtual {v3, p0}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+    :next
+    add-int/lit8 v1, v1, 0x1
+    goto :loop
+    :done
+    return-void
+    :keys
+    .array-data 4
+        0x7f0e0090
+        0x7f0e0091
+        0x7f0e008f
+        0x7f0e008d
+        0x7f0e0093
+        0x7f0e0089
+        0x7f0e008b
+        0x7f0e008c
+    .end array-data
+.end method
+
+.method public showShomerMenu(Z)V
+    .locals 5
+    iput-boolean p1, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOpen:Z
+    const v0, 0x7f0e0092
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    const v1, 0x7f0e008f
+    invoke-virtual {p0, v1}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v1
+    const v2, 0x7f0e006e
+    invoke-virtual {p0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v2
+    check-cast v2, Landroid/widget/TextView;
+    iget-object v3, p0, Lcom/brochos/jstream/activity/StationActivity;->m:Landroid/support/v4/view/ViewPager;
+    const/4 v4, 0x0
+    if-eqz p1, :list
+    invoke-virtual {v0, v4}, Landroid/view/View;->setVisibility(I)V
+    const/16 v0, 0x8
+    invoke-virtual {v3, v0}, Landroid/view/View;->setVisibility(I)V
+    invoke-virtual {v1, p1}, Landroid/view/View;->setActivated(Z)V
+    const-string v0, "Stations"
+    invoke-virtual {v2, v0}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+    const v0, 0x7f0e0090
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    invoke-virtual {v0, v4}, Landroid/view/View;->setActivated(Z)V
+    const v0, 0x7f0e0091
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    invoke-virtual {v0, v4}, Landroid/view/View;->setActivated(Z)V
+    const v0, 0x7f0e008d
+    goto :focus
+    :list
+    const/16 v4, 0x8
+    invoke-virtual {v0, v4}, Landroid/view/View;->setVisibility(I)V
+    const/4 v4, 0x0
+    invoke-virtual {v3, v4}, Landroid/view/View;->setVisibility(I)V
+    invoke-virtual {v1, v4}, Landroid/view/View;->setActivated(Z)V
+    const-string v0, "Menu"
+    invoke-virtual {v2, v0}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+    invoke-virtual {v3}, Landroid/support/v4/view/ViewPager;->getCurrentItem()I
+    move-result v0
+    invoke-static {p0, v0}, Lcom/brochos/jstream/activity/FlipMenu;->markQuality(Landroid/app/Activity;I)V
+    if-nez v0, :radio
+    const v0, 0x7f0e0090
+    goto :focus
+    :radio
+    const v0, 0x7f0e0091
+    :focus
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    invoke-virtual {v0}, Landroid/view/View;->requestFocus()Z
+    return-void
+.end method
+
+.method public shomerMarkQuality(I)V
+    .locals 1
+    iget-boolean v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOpen:Z
+    if-nez v0, :done
+    invoke-static {p0, p1}, Lcom/brochos/jstream/activity/FlipMenu;->markQuality(Landroid/app/Activity;I)V
+    :done
+    return-void
+.end method
+
+.method public shomerSoftAction(I)V
+    .locals 1
+    const/4 v0, 0x1
+    if-ne p1, v0, :menu
+    invoke-virtual {p0}, Lcom/brochos/jstream/activity/StationActivity;->m()V
+    return-void
+    :menu
+    iget-boolean v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOpen:Z
+    xor-int/lit8 v0, v0, 0x1
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/StationActivity;->showShomerMenu(Z)V
+    return-void
+.end method
+
+.method public onClick(Landroid/view/View;)V
+    .locals 4
+    invoke-virtual {p1}, Landroid/view/View;->getId()I
+    move-result v0
+    const v1, 0x7f0e008f
+    if-ne v0, v1, :not_menu
+    const/4 v0, 0x1
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/StationActivity;->showShomerMenu(Z)V
+    return-void
+    :not_menu
+    const v1, 0x7f0e0090
+    if-eq v0, v1, :high
+    const v1, 0x7f0e0091
+    if-eq v0, v1, :radio
+    const v1, 0x7f0e008d
+    if-ne v0, v1, :not_settings
+    new-instance v0, Landroid/content/Intent;
+    const-class v1, Lcom/brochos/jstream/activity/PrefActivity;
+    invoke-direct {v0, p0, v1}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->startActivity(Landroid/content/Intent;)V
+    return-void
+    :not_settings
+    const v1, 0x7f0e0093
+    if-ne v0, v1, :old_action
+    new-instance v0, Landroid/content/Intent;
+    const-class v1, Lcom/brochos/jstream/activity/FavsActivity;
+    invoke-direct {v0, p0, v1}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
+    const-string v1, "NowP"
+    iget-object v2, p0, Lcom/brochos/jstream/activity/StationActivity;->k:Ljava/lang/String;
+    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    const/16 v1, 0x63
+    invoke-virtual {p0, v0, v1}, Landroid/app/Activity;->startActivityForResult(Landroid/content/Intent;I)V
+    return-void
+    :old_action
+    const v1, 0x7f0e0089
+    if-eq v0, v1, :send
+    const v1, 0x7f0e008b
+    if-eq v0, v1, :send
+    const v1, 0x7f0e008c
+    if-ne v0, v1, :done
+    :send
+    new-instance v1, Landroid/content/Intent;
+    invoke-direct {v1}, Landroid/content/Intent;-><init>()V
+    const-string v2, "shomerMenuAction"
+    invoke-virtual {v1, v2, v0}, Landroid/content/Intent;->putExtra(Ljava/lang/String;I)Landroid/content/Intent;
+    const/4 v0, 0x1
+    invoke-virtual {p0, v0, v1}, Landroid/app/Activity;->setResult(ILandroid/content/Intent;)V
+    invoke-virtual {p0}, Landroid/app/Activity;->finish()V
+    return-void
+    :high
+    const/4 v0, 0x0
+    goto :page
+    :radio
+    const/4 v0, 0x1
+    :page
+    iget-object v1, p0, Lcom/brochos/jstream/activity/StationActivity;->m:Landroid/support/v4/view/ViewPager;
+    invoke-virtual {v1, v0}, Landroid/support/v4/view/ViewPager;->setCurrentItem(I)V
+    const/4 v0, 0x0
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/StationActivity;->showShomerMenu(Z)V
+    :done
+    return-void
+.end method
+
+.method protected onActivityResult(IILandroid/content/Intent;)V
+    .locals 2
+    invoke-super {p0, p1, p2, p3}, Lcom/brochos/jstream/activity/a;->onActivityResult(IILandroid/content/Intent;)V
+    const/16 v0, 0x63
+    if-ne p1, v0, :done
+    const/4 v0, -0x1
+    if-ne p2, v0, :done
+    if-eqz p3, :done
+    const-string v0, "station"
+    invoke-virtual {p3, v0}, Landroid/content/Intent;->hasExtra(Ljava/lang/String;)Z
+    move-result v0
+    if-eqz v0, :done
+    invoke-virtual {p0, p2, p3}, Landroid/app/Activity;->setResult(ILandroid/content/Intent;)V
+    invoke-virtual {p0}, Landroid/app/Activity;->finish()V
+    :done
+    return-void
+.end method
+
+.method protected onSaveInstanceState(Landroid/os/Bundle;)V
+    .locals 2
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->onSaveInstanceState(Landroid/os/Bundle;)V
+    const-string v0, "shomerMenuOpen"
+    iget-boolean v1, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOpen:Z
+    invoke-virtual {p1, v0, v1}, Landroid/os/Bundle;->putBoolean(Ljava/lang/String;Z)V
+    return-void
+.end method
+
+.method public onBackPressed()V
+    .locals 1
+    iget-boolean v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOpen:Z
+    if-eqz v0, :back
+    iget-boolean v0, p0, Lcom/brochos/jstream/activity/StationActivity;->shomerMenuOrigin:Z
+    if-nez v0, :back
+    const/4 v0, 0x0
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/StationActivity;->showShomerMenu(Z)V
+    return-void
+    :back
+    invoke-super {p0}, Lcom/brochos/jstream/activity/a;->onBackPressed()V
+    return-void
 .end method

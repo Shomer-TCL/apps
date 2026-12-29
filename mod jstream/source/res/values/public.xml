@@ -1046,4 +1046,6 @@
     <public type="id" name="qualityRadio" id="0x7f0e0091" />
     <public type="style" name="ShomerLight" id="0x7f0a0134"/>
     <public type="style" name="ShomerDark" id="0x7f0a0135"/>
+    <public type="id" name="shomerMenuPanel" id="0x7f0e0092"/>
+    <public type="id" name="shomerStationFavorites" id="0x7f0e0093"/>
 </resources>

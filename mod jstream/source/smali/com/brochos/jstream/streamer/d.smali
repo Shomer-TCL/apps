@@ -30,6 +30,78 @@
 .end method
 
 
+
+
+# A failed or timed-out connect/header read must release its socket.
+.method private shomerCloseFailed()V
+    .locals 2
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/d;->a:Ljava/net/Socket;
+    if-eqz v0, :reset_failed
+    :try_start_failed
+    invoke-virtual {v0}, Ljava/net/Socket;->close()V
+    :try_end_failed
+    .catch Ljava/io/IOException; {:try_start_failed .. :try_end_failed} :failed_io
+    goto :reset_failed
+    :failed_io
+    move-exception v1
+    :reset_failed
+    const/4 v0, 0x0
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->a:Ljava/net/Socket;
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->b:Ljava/io/OutputStream;
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->c:Ljava/io/InputStream;
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->e:Ljava/util/HashMap;
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->f:Ljava/lang/String;
+    iput-boolean v0, p0, Lcom/brochos/jstream/streamer/d;->connected:Z
+    return-void
+.end method
+
+# Request-target must preserve the query, even when the path is empty.
+.method private static shomerTarget(Ljava/net/URL;)Ljava/lang/String;
+    .locals 3
+    invoke-virtual {p0}, Ljava/net/URL;->getFile()Ljava/lang/String;
+    move-result-object v0
+    invoke-virtual {v0}, Ljava/lang/String;->isEmpty()Z
+    move-result v1
+    if-eqz v1, :check_query
+    const-string v0, "/"
+    return-object v0
+    :check_query
+    const-string v1, "?"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v1
+    if-eqz v1, :destination
+    new-instance v1, Ljava/lang/StringBuilder;
+    const-string v2, "/"
+    invoke-direct {v1, v2}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+    invoke-virtual {v1, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    move-result-object v1
+    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v0
+    :destination
+    return-object v0
+.end method
+
+# RFC Host includes the explicitly specified port; getAuthority would leak user-info.
+.method private static shomerHost(Ljava/net/URL;)Ljava/lang/String;
+    .locals 3
+    invoke-virtual {p0}, Ljava/net/URL;->getHost()Ljava/lang/String;
+    move-result-object v0
+    invoke-virtual {p0}, Ljava/net/URL;->getPort()I
+    move-result v1
+    if-ltz v1, :host_done
+    new-instance v2, Ljava/lang/StringBuilder;
+    invoke-direct {v2, v0}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+    const/16 v0, 0x3a
+    invoke-virtual {v2, v0}, Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
+    move-result-object v2
+    invoke-virtual {v2, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    move-result-object v2
+    invoke-virtual {v2}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v0
+    :host_done
+    return-object v0
+.end method
+
 # virtual methods
 .method protected a()Ljava/net/Socket;
     .locals 1
@@ -86,6 +158,8 @@
     invoke-virtual {p1, v2, v0}, Ljava/lang/String;->substring(II)Ljava/lang/String;
 
     move-result-object v2
+    invoke-virtual {v2}, Ljava/lang/String;->trim()Ljava/lang/String;
+    move-result-object v2
 
     .line 257
     add-int/2addr v0, v1
@@ -93,6 +167,11 @@
     invoke-virtual {p1, v0}, Ljava/lang/String;->substring(I)Ljava/lang/String;
 
     move-result-object v1
+    invoke-virtual {v1}, Ljava/lang/String;->trim()Ljava/lang/String;
+    move-result-object v1
+    sget-object v0, Ljava/util/Locale;->US:Ljava/util/Locale;
+    invoke-virtual {v2, v0}, Ljava/lang/String;->toLowerCase(Ljava/util/Locale;)Ljava/lang/String;
+    move-result-object v2
 
     .line 259
     iget-object v0, p0, Lcom/brochos/jstream/streamer/d;->e:Ljava/util/HashMap;
@@ -410,6 +489,9 @@
     move-result v0
 
     invoke-virtual {v1, v2, v0}, Ljava/net/Socket;->connect(Ljava/net/SocketAddress;I)V
+    invoke-virtual {p0}, Lcom/brochos/jstream/streamer/d;->getReadTimeout()I
+    move-result v0
+    invoke-virtual {v1, v0}, Ljava/net/Socket;->setSoTimeout(I)V
 
     .line 107
     invoke-virtual {p0}, Lcom/brochos/jstream/streamer/d;->getRequestProperties()Ljava/util/Map;
@@ -457,28 +539,15 @@
 
     move-result-object v2
 
-    const-string v0, ""
-
     iget-object v3, p0, Lcom/brochos/jstream/streamer/d;->url:Ljava/net/URL;
+    invoke-static {v3}, Lcom/brochos/jstream/streamer/d;->shomerTarget(Ljava/net/URL;)Ljava/lang/String;
+    move-result-object v0
 
-    invoke-virtual {v3}, Ljava/net/URL;->getPath()Ljava/lang/String;
-
-    move-result-object v3
-
-    invoke-virtual {v0, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
-
-    move-result v0
-
-    if-eqz v0, :cond_4
-
-    const-string v0, "/"
-
-    :goto_1
     invoke-virtual {v2, v0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     move-result-object v0
 
-    const-string v2, " HTTP/1.1"
+    const-string v2, " HTTP/1.0"
 
     invoke-virtual {v0, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
@@ -503,7 +572,7 @@
 
     iget-object v2, p0, Lcom/brochos/jstream/streamer/d;->url:Ljava/net/URL;
 
-    invoke-virtual {v2}, Ljava/net/URL;->getHost()Ljava/lang/String;
+    invoke-static {v2}, Lcom/brochos/jstream/streamer/d;->shomerHost(Ljava/net/URL;)Ljava/lang/String;
 
     move-result-object v2
 
@@ -604,6 +673,7 @@
     .line 99
     :catchall_0
     move-exception v0
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/d;->shomerCloseFailed()V
 
     monitor-exit p0
 
@@ -619,16 +689,6 @@
     move-result v0
 
     goto/16 :goto_0
-
-    .line 116
-    :cond_4
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/d;->url:Ljava/net/URL;
-
-    invoke-virtual {v0}, Ljava/net/URL;->getPath()Ljava/lang/String;
-
-    move-result-object v0
-
-    goto/16 :goto_1
 
     .line 127
     :cond_5
@@ -735,6 +795,11 @@
     const/4 v0, 0x0
 
     iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->f:Ljava/lang/String;
+    iput-boolean v0, p0, Lcom/brochos/jstream/streamer/d;->connected:Z
+    const/4 v0, -0x1
+    iput v0, p0, Lcom/brochos/jstream/streamer/d;->responseCode:I
+    const/4 v0, 0x0
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/d;->responseMessage:Ljava/lang/String;
     :try_end_3
     .catchall {:try_start_3 .. :try_end_3} :catchall_0
 
@@ -784,6 +849,13 @@
     if-eqz v0, :cond_0
 
     .line 155
+    if-nez p1, :shomer_named
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/d;->f:Ljava/lang/String;
+    return-object v0
+    :shomer_named
+    sget-object v1, Ljava/util/Locale;->US:Ljava/util/Locale;
+    invoke-virtual {p1, v1}, Ljava/lang/String;->toLowerCase(Ljava/util/Locale;)Ljava/lang/String;
+    move-result-object p1
     invoke-virtual {v0, p1}, Ljava/util/HashMap;->get(Ljava/lang/Object;)Ljava/lang/Object;
 
     move-result-object v0

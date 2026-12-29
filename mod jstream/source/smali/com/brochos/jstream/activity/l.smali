@@ -32,7 +32,7 @@
     .prologue
     .line 73
     iget-object v0, p0, Lcom/brochos/jstream/activity/l;->b:Lcom/brochos/jstream/activity/StationActivity;
-    invoke-static {v0, p1}, Lcom/brochos/jstream/activity/FlipMenu;->markQuality(Landroid/app/Activity;I)V
+    invoke-virtual {v0, p1}, Lcom/brochos/jstream/activity/StationActivity;->shomerMarkQuality(I)V
 
     .line 74
     return-void

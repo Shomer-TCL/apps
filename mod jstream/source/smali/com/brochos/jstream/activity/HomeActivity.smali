@@ -8,6 +8,7 @@
 
 
 # instance fields
+.field private shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
 .field public j:Lcom/brochos/jstream/a/a;
 
 .field private k:Lcom/brochos/jstream/Station;
@@ -529,7 +530,7 @@
     invoke-virtual {p0}, Lcom/brochos/jstream/activity/HomeActivity;->getCurrentFocus()Landroid/view/View;
     move-result-object v0
     if-nez v0, :flip_focus_done
-    const v0, 0x7f0e006e
+    const v0, 0x7f0e0062
     invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->findViewById(I)Landroid/view/View;
     move-result-object v0
     if-eqz v0, :flip_focus_done
@@ -540,6 +541,13 @@
 .end method
 
 .method private n()V
+    .locals 1
+    const/4 v0, 0x0
+    invoke-direct {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->shomerOpenStations(Z)V
+    return-void
+.end method
+
+.method private shomerOpenStations(Z)V
     .locals 3
 
     .prologue
@@ -568,6 +576,8 @@
 
     .line 455
     :cond_0
+    const-string v1, "shomerOpenMenu"
+    invoke-virtual {v0, v1, p1}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Z)Landroid/content/Intent;
     const/4 v1, 0x1
 
     invoke-virtual {p0, v0, v1}, Lcom/brochos/jstream/activity/HomeActivity;->startActivityForResult(Landroid/content/Intent;I)V
@@ -1119,6 +1129,25 @@
     .line 377
     invoke-super {p0, p1, p2, p3}, Lcom/brochos/jstream/activity/a;->onActivityResult(IILandroid/content/Intent;)V
 
+    const/4 v0, 0x1
+    if-ne p1, v0, :station_result
+    if-ne p2, v0, :station_result
+    if-eqz p3, :station_result
+    const-string v0, "shomerMenuAction"
+    const/4 v1, 0x0
+    invoke-virtual {p3, v0, v1}, Landroid/content/Intent;->getIntExtra(Ljava/lang/String;I)I
+    move-result v0
+    const v1, 0x7f0e0089
+    if-eq v0, v1, :old_action
+    const v1, 0x7f0e008b
+    if-eq v0, v1, :old_action
+    const v1, 0x7f0e008c
+    if-ne v0, v1, :station_result
+    :old_action
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->shomerChooseMenu(I)Z
+    return-void
+    :station_result
+
     .line 379
     const/4 v0, -0x1
 
@@ -1273,7 +1302,7 @@
 
     invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->setContentView(I)V
 
-    invoke-static {p0}, Lcom/brochos/jstream/activity/FlipMenu;->bind(Landroid/app/Activity;)V
+    # Player footer is hint-only; physical keys are dispatched above.
 
     .line 83
     const v0, 0x7f0e0062
@@ -1347,29 +1376,6 @@
     check-cast v0, Landroid/widget/TextView;
 
     iput-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->u:Landroid/widget/TextView;
-
-    .line 93
-    iget-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->q:Landroid/widget/ImageButton;
-
-    invoke-virtual {v0, p0}, Landroid/widget/ImageButton;->setOnClickListener(Landroid/view/View$OnClickListener;)V
-
-    .line 94
-    const v0, 0x7f0e006e
-
-    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->findViewById(I)Landroid/view/View;
-
-    move-result-object v0
-
-    invoke-virtual {v0, p0}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V
-
-    .line 95
-    const v0, 0x7f0e006c
-
-    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->findViewById(I)Landroid/view/View;
-
-    move-result-object v0
-
-    invoke-virtual {v0, p0}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V
 
     .line 97
     const/4 v0, 0x3
@@ -1964,22 +1970,31 @@
 .end method
 
 .method public onOptionsItemSelected(Landroid/view/MenuItem;)Z
+    .locals 1
+    invoke-interface {p1}, Landroid/view/MenuItem;->getItemId()I
+    move-result v0
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->shomerChooseMenu(I)Z
+    move-result v0
+    if-nez v0, :done
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->onOptionsItemSelected(Landroid/view/MenuItem;)Z
+    move-result v0
+    :done
+    return v0
+.end method
+
+.method public shomerChooseMenu(I)Z
     .locals 5
 
     .prologue
     const/4 v0, 0x1
 
     .line 229
-    invoke-interface {p1}, Landroid/view/MenuItem;->getItemId()I
-
-    move-result v1
+    move v1, p1
 
     packed-switch v1, :pswitch_data_0
 
     .line 279
-    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->onOptionsItemSelected(Landroid/view/MenuItem;)Z
-
-    move-result v0
+    const/4 v0, 0x0
 
     :goto_0
     return v0
@@ -2212,6 +2227,11 @@
     .prologue
     .line 198
     invoke-super {p0}, Lcom/brochos/jstream/activity/a;->onPause()V
+    iget-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-eqz v0, :shomer_no_pending_key
+    invoke-virtual {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->clear()V
+    :shomer_no_pending_key
+
 
     .line 200
     iget-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->y:Lcom/brochos/jstream/e;
@@ -2238,5 +2258,75 @@
     invoke-direct {p0}, Lcom/brochos/jstream/activity/HomeActivity;->r()V
 
     .line 194
+    return-void
+.end method
+
+.method public dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    .locals 3
+    iget-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-nez v0, :ready
+    new-instance v0, Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    invoke-direct {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;-><init>()V
+    iput-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    :ready
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
+    move-result v1
+    const/4 v2, 1
+    invoke-static {v1, v2}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->kind(IZ)I
+    move-result v1
+    invoke-virtual {v0, p1, v1}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->track(Landroid/view/KeyEvent;I)I
+    move-result v1
+    if-ltz v1, :pass
+    if-eqz v1, :consume
+    const v2, 0x7f0e0062
+    invoke-virtual {p0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v2
+    if-eqz v2, :consume
+    invoke-virtual {v2}, Landroid/view/View;->isShown()Z
+    move-result v2
+    if-eqz v2, :consume
+    invoke-virtual {p0, v1}, Lcom/brochos/jstream/activity/HomeActivity;->shomerSoftAction(I)V
+    :consume
+    const/4 v0, 0x1
+    return v0
+    :pass
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    move-result v0
+    return v0
+.end method
+
+.method public onWindowFocusChanged(Z)V
+    .locals 1
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->onWindowFocusChanged(Z)V
+    if-nez p1, :done
+    iget-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-eqz v0, :done
+    invoke-virtual {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->clear()V
+    :done
+    return-void
+.end method
+
+.method public shomerSoftAction(I)V
+    .locals 2
+    const/4 v0, 0x1
+    if-ne p1, v0, :not_left
+    invoke-direct {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->shomerOpenStations(Z)V
+    return-void
+    :not_left
+    const/4 v1, 0x2
+    if-ne p1, v1, :center
+    invoke-direct {p0}, Lcom/brochos/jstream/activity/HomeActivity;->n()V
+    return-void
+    :center
+    iget v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->n:I
+    const/4 v1, 0x1
+    if-ne v0, v1, :not_play
+    invoke-direct {p0}, Lcom/brochos/jstream/activity/HomeActivity;->p()V
+    return-void
+    :not_play
+    const/4 v1, 0x2
+    if-ne v0, v1, :done
+    invoke-direct {p0}, Lcom/brochos/jstream/activity/HomeActivity;->q()V
+    :done
     return-void
 .end method

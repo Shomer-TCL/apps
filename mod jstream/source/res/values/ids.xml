@@ -146,4 +146,6 @@
     <id name="flipMenu" />
     <id name="qualityHigh" />
     <id name="qualityRadio" />
+    <id name="shomerMenuPanel" />
+    <id name="shomerStationFavorites" />
 </resources>

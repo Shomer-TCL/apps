@@ -133,6 +133,9 @@ chmod 600 "$base/local-test.jks"
 sha256sum "$base/work/candidate-unsigned.apk" "$base/aligned.apk" "$base/test.apk" > "$base/before-test.sha256"
 fence
 "$ADB" install "$base/test.apk"
+fence
+bash "$src/transport-test.sh" "$bt" "$base"
+fence
 for density in 120 160; do
  "$ADB" shell am force-stop com.shomer.jstream
  "$ADB" shell pm clear com.shomer.jstream
@@ -152,7 +155,7 @@ for density in 120 160; do
  "$ADB" pull /data/user/0/com.shomer.jstream/databases/stations.db "$base/after-$density.db"
  python3 "$src/fixture-db.py" verify "$base/after-$density.db"
 done
-echo 'PASS: two offline Android 11 keypad layouts, synthetic-only station selections and no actual station activation.'
+echo 'PASS: two offline Android 11 keypad layouts, native softkeys and synthetic-only station selections; no actual station activation.'
 
 # This gate executes only after both UI runs, fixture checks, and fences succeed.
 sha256sum -c "$base/before-test.sha256"

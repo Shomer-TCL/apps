@@ -1,5 +1,5 @@
 """Verify local build; no vendor source/assets are published."""
-import hashlib,re,subprocess,sys,xml.etree.ElementTree as E,zipfile
+import hashlib,json,re,subprocess,sys,xml.etree.ElementTree as E,zipfile
 from pathlib import Path
 base=Path(sys.argv[1]).resolve();bt=Path(sys.argv[2]).resolve()
 apk=base/'candidate-unsigned.apk';a=base/'decoded';b=base/'mod'
@@ -10,14 +10,14 @@ def ids(path):
  s=subprocess.check_output([str(bt/'aapt'),'dump','resources',str(path)],text=True)
  return {i:t for i,_,t in re.findall(r'spec resource (0x[0-9a-f]+) ([^: ]+):([^:]+):',s)}
 old=pub(a);new=pub(b)
-assert len(old)==1041 and len(new)==1046 and all(new[i]==v for i,v in old.items())
+assert len(old)==1041 and len(new)==1048 and all(new[i]==v for i,v in old.items())
 oa=ids(base/'jstream.apk');ca=ids(apk)
 assert len(oa)==1041 and all(ca.get(k)==v for k,v in oa.items())
 added={k:ca[k] for k in set(ca)-set(oa)}
-assert all(k in added for k in ('0x7f0e008f','0x7f0e0090','0x7f0e0091','0x7f0a0134','0x7f0a0135'))
+assert all(k in added for k in ('0x7f0e008f','0x7f0e0090','0x7f0e0091','0x7f0e0092','0x7f0e0093','0x7f0a0134','0x7f0a0135'))
 assert all(k in {'0x7f0e008f','0x7f0e0090','0x7f0e0091'} or re.search(r'/(?:Shomer|shomer)',v) for k,v in added.items()),added
 assert ca['0x7f0a0134']=='style/ShomerLight' and ca['0x7f0a0135']=='style/ShomerDark'
-print('PASS: all 1041 existing compiled resource IDs and names; 3 new control IDs plus authored Shomer appearance resources')
+print('PASS: all 1041 existing compiled resource IDs and names; 5 new control IDs plus authored Shomer appearance resources')
 m0=E.parse(a/'AndroidManifest.xml').getroot();m1=E.parse(b/'AndroidManifest.xml').getroot()
 assert m0.get('package')=='com.android.cts.jstream' and m1.get('package')=='com.shomer.jstream'
 perm=lambda m:{p.get(A+'name') for p in m.findall('uses-permission')}
@@ -33,7 +33,7 @@ for directory in [a/'smali',a/'res']:
 signature=m1.find('permission')
 assert signature.get(A+'name')=='com.shomer.jstream.PRIVATE_PLAYBACK' and signature.get(A+'protectionLevel')=='signature'
 badging=subprocess.check_output([str(bt/'aapt'),'dump','badging',str(apk)],text=True)
-assert "package: name='com.shomer.jstream' versionCode='38' versionName='2.1.7'" in badging
+assert "package: name='com.shomer.jstream' versionCode='39' versionName='2.1.8'" in badging
 assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
 assert "launchable-activity: name='com.brochos.jstream.activity.HomeActivity'" in badging
 assert "uses-permission: name='com.android.vending.BILLING'" not in badging
@@ -41,9 +41,13 @@ print('PASS: exact manifest/package/version and all permissions except unused Bi
 srv=next(x for x in m1.find('application').findall('service') if x.get(A+'name')=='com.brochos.jstream.streamer.Streamer')
 assert srv.get(A+'exported')=='false'
 print('PASS: private playback service')
-for p in ['res/raw/stations.json','res/raw/gtm_analytics','res/xml/allowed_media_browser_callers.xml','smali/com/brochos/jstream/streamer/MusicService.smali']:
+for p in ['res/raw/gtm_analytics','res/xml/allowed_media_browser_callers.xml','smali/com/brochos/jstream/streamer/MusicService.smali']:
  assert (a/p).read_bytes()==(b/p).read_bytes(),p
-print('PASS: vendor station data, ad analytics, media-browser caller whitelist and policy unchanged; Settings appearance validated independently')
+seed=json.loads((a/'res/raw/stations.json').read_text())
+for key,url,lv in [('gula','http://cast-s2.adpronet.com:8010/',15),('hdb','http://jrootradio.kosherstreams.com:8001/live',10)]:
+ seed['content'][key]['url']=url;seed['content'][key]['lv']=lv
+assert seed==json.loads((b/'res/raw/stations.json').read_text())
+print('PASS: only two official catalog seed addresses updated; all other station records, analytics, media-browser whitelist and policy unchanged')
 changed=[str(p.relative_to(a)) for p in a.rglob('*') if p.is_file() and (not (b/p.relative_to(a)).is_file() or p.read_bytes()!=(b/p.relative_to(a)).read_bytes())]
 assert not any('billing' in p.lower() or '/vending/' in p.lower() or '/iap/' in p.lower() for p in changed)
 print('PASS: no actual billing functions found or changed; unused legacy permission removed')
@@ -67,18 +71,20 @@ print('PASS: arbitrary remote browser delegation removed; fixed vendor store lin
 def byid(root,id):return next((e for e in root.iter() if e.get(A+'id')=='@id/'+id),None)
 for loc in ['layout','layout-land']:
  t=E.parse(b/f'res/{loc}/main_content2.xml').getroot()
- for name in ['playButton','favButton','stationButton','flipMenu']:
-  e=byid(t,name);assert e is not None and e.get(A+'focusable')=='true' and e.get(A+'clickable')=='true'
+ for name in ['playButton','stationButton','flipMenu']:
+  e=byid(t,name);assert e is not None and e.get(A+'focusable')=='false' and e.get(A+'clickable')=='false'
  for n in ['favorites','favorites2']:
   t=E.parse(b/f'res/{loc}/{n}.xml').getroot()
-  assert byid(t,'flipMenu').get(A+'focusable')=='true'
+  assert byid(t,'flipMenu').get(A+'focusable')=='false'
   assert all(byid(t,'fav'+str(i)) is not None for i in range(1,7))
 t=E.parse(b/'res/layout/activity_stations.xml').getroot()
-for n in ['qualityHigh','qualityRadio','flipMenu']:assert byid(t,n).get(A+'focusable')=='true'
-for act in ['HomeActivity','FavsActivity','StationActivity']:
- assert '->bind(Landroid/app/Activity;)V' in read(b/f'smali/com/brochos/jstream/activity/{act}.smali')
+for n in ['qualityHigh','qualityRadio','flipMenu','itemPrefs','shomerStationFavorites','itemShare','itemContact','itemRateTheApp']:
+ assert byid(t,n).get(A+'focusable')=='true'
+assert byid(t,'shomerMenuPanel').get(A+'visibility')=='gone'
+assert byid(t,'itemRefresh').get(A+'focusable')=='false'
 assert 'onOptionsItemSelected(Landroid/view/MenuItem;)Z' in read(b/'smali/com/brochos/jstream/activity/FlipMenu.smali')
-print('PASS: focusable portrait/landscape Home/Favorites controls, high/radio category controls, original menu callbacks')
+assert '->shomerChooseMenu(I)Z' in read(b/'smali/com/brochos/jstream/activity/HomeActivity.smali')
+print('PASS: noninteractive native softkey hints, all visible station Menu actions, native category controls and original player callbacks')
 for path in [base/'jstream.apk',apk]:
  with zipfile.ZipFile(path) as z:
   assert z.testzip() is None

@@ -668,7 +668,37 @@
 
     move-result v2
 
-    if-nez v2, :cond_1
+    if-eqz v2, :check_icy
+    invoke-virtual {p0}, Ljava/net/URL;->getProtocol()Ljava/lang/String;
+    move-result-object v2
+    const-string v3, "https"
+    invoke-virtual {v3, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v2
+    if-eqz v2, :cond_1
+    goto :reject_redirect
+    :check_icy
+    const-string v2, "icy"
+    invoke-virtual {v2, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v3
+    if-eqz v3, :reject_redirect
+    invoke-virtual {p0}, Ljava/net/URL;->getProtocol()Ljava/lang/String;
+    move-result-object v3
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v3
+    if-eqz v3, :reject_redirect
+    invoke-virtual {p0}, Ljava/net/URL;->getHost()Ljava/lang/String;
+    move-result-object v2
+    invoke-virtual {v0}, Ljava/net/URL;->getHost()Ljava/lang/String;
+    move-result-object v3
+    invoke-virtual {v2, v3}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    move-result v2
+    if-eqz v2, :reject_redirect
+    invoke-virtual {p0}, Ljava/net/URL;->getPort()I
+    move-result v2
+    invoke-virtual {v0}, Ljava/net/URL;->getPort()I
+    move-result v3
+    if-eq v2, v3, :cond_1
+    :reject_redirect
 
     .line 436
     new-instance v0, Ljava/net/ProtocolException;

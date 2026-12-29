@@ -107,7 +107,7 @@ def old_version_dialog(nodes):
 def app_yes(n):
  return n.get('package')=='com.shomer.jstream' and txt('Yes')(n)
 def app_home(n):
- return n.get('package')=='com.shomer.jstream' and rid('stationButton')(n)
+ return n.get('package')=='com.shomer.jstream' and rid('mainContent')(n)
 def initial_surface(nodes):
  return has(nodes,permission_continue) or old_version_dialog(nodes) or has(nodes,app_yes) or has(nodes,app_home)
 handled=set()
@@ -133,34 +133,76 @@ for _ in range(4):
   wait(lambda n:not has(n,app_yes),'app disclaimer dismissed')
  else:
   break
-nodes=wait(lambda n:has(n,rid('stationButton')) and has(n,rid('flipMenu')) and has(n,rid('playButton')),'Home keypad surface')
-focus(rid('playButton'),'Play (do not activate)')
-focus(rid('stationButton'),'Stations');key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,rid('qualityHigh')) and has(n,rid('qualityRadio')) and has(n,rid('flipMenu')),'Stations picker')
-resumed_activity('StationActivity')
+def home_screen(n):
+ return has(n,rid('mainContent')) and has(n,rid('playButton')) and has(n,rid('stationButton'))
+def station_screen(n):
+ return has(n,rid('qualityHigh')) and has(n,rid('qualityRadio')) and has(n,rid('pager'))
+def menu_screen(n):
+ return has(n,rid('shomerMenuPanel')) and not has(n,rid('pager'))
+def no_actionbar(n):
+ assert not any(rid(x)(v) for v in n for x in ('action_bar','action_bar_container','action_menu_presenter')), 'legacy top ActionBar visible'
+def hint_only(n,ids):
+ for name in ids:
+  controls=matches(n,rid(name));assert len(controls)==1,name
+  assert controls[0].get('focusable')=='false' and controls[0].get('clickable')=='false',name
+def home_wait(label):
+ n=wait(home_screen,label);resumed_activity('HomeActivity');no_actionbar(n)
+ hint_only(n,('flipMenu','playButton','stationButton'))
+ return n
+def menu_wait(label):
+ n=wait(menu_screen,label);resumed_activity('StationActivity');no_actionbar(n)
+ hint_only(n,('itemRefresh','stationButton'))
+ return n
+def stations_wait(label):
+ n=wait(station_screen,label);resumed_activity('StationActivity');no_actionbar(n)
+ hint_only(n,('itemRefresh','stationButton'))
+ return n
+def open_menu():
+ key('KEYCODE_SOFT_LEFT')
+ return menu_wait('player left softkey opens Stations Menu tab')
+home_wait('Home hint-only keypad surface')
+# No station selected: the exact original Play behavior routes to the station picker.
+# This checks physical OK without attempting any real playback.
+key('KEYCODE_DPAD_CENTER')
+stations_wait('player physical OK with no selected station opens picker')
+key('KEYCODE_BACK')
+home_wait('physical Back restores player')
+key('KEYCODE_SOFT_RIGHT')
+stations_wait('player right softkey opens Stations picker')
+key('KEYCODE_SOFT_LEFT')
+wait(lambda n:station_screen(n) and has(n,txt('Synthetic High')),'station left softkey Refresh and synthetic rows preserved')
+key('KEYCODE_SOFT_RIGHT')
+menu_wait('station right softkey opens Menu tab')
+for name in ('Settings','Favorites','Share','Contact Us','Rate this App'):
+ focus(txt(name),'D-pad reaches menu '+name)
+# Do not activate external Share/Contact/Rate; verify they are reachable only.
+key('KEYCODE_SOFT_RIGHT')
+stations_wait('Menu right softkey returns previously selected category')
+key('KEYCODE_SOFT_RIGHT')
+menu_wait('Menu tab reopened')
+key('KEYCODE_BACK')
+stations_wait('Back from in-station menu retains station screen')
 focus(rid('qualityRadio'),'Radio Quality');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Synthetic Radio')) and not has(n,txt('Synthetic High')),'exact synthetic Radio category')
 focus(rid('qualityHigh'),'High Quality');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Synthetic High')) and not has(n,txt('Synthetic Radio')),'exact synthetic High category')
-# Only synthetic closed-loopback rows exist. Navigate to the sole visible row;
-# selecting a synthetic station may attempt a refused loopback connection, never
-# a real protected stream. A native ListView can own focus instead of the child.
+# Only synthetic closed-loopback rows exist. Select exact station using physical D-pad.
 key('KEYCODE_DPAD_DOWN')
 n=tree()
 assert has(n,txt('Synthetic High')) and not has(n,txt('Synthetic Radio'))
 if not focus_is(n,txt('Synthetic High')) and not any(v.get('focused')=='true' and v.get('class','').endswith('ListView') for v in n):
     focus(txt('Synthetic High'),'synthetic High station')
 key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,rid('favButton')) and has(n,txt('Synthetic High')),'Home selected exact synthetic High station')
-focus(rid('favButton'),'Favorites');key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,rid('fav1')) and has(n,rid('flipMenu')),'Favorites rows')
-focus(rid('flipMenu'),'Favorites Menu');key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,txt('Edit')),'Favorites native options')
+wait(lambda n:home_screen(n) and has(n,txt('Synthetic High')),'Home selected exact synthetic High station')
+open_menu()
+focus(txt('Favorites'),'Stations Menu Favorites');key('KEYCODE_DPAD_CENTER')
+n=wait(lambda n:has(n,rid('fav1')) and has(n,rid('flipMenu')),'Favorites rows');no_actionbar(n);hint_only(n,('flipMenu',))
+key('KEYCODE_SOFT_LEFT')
+wait(lambda n:has(n,txt('Edit')),'Favorites native left softkey options')
 focus(txt('Edit'),'Favorites Edit');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Editing Mode')),'Favorites edit mode')
 focus(rid('fav1'),'Favorite slot one');key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,rid('qualityRadio')),'Favorite station picker')
-resumed_activity('StationActivity')
+stations_wait('Favorite station picker')
 focus(rid('qualityRadio'),'Radio category in favorite picker');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Synthetic Radio')) and not has(n,txt('Synthetic High')),'exact synthetic Radio in favorite picker')
 key('KEYCODE_DPAD_DOWN')
@@ -170,15 +212,14 @@ if not focus_is(n,txt('Synthetic Radio')) and not any(v.get('focused')=='true' a
     focus(txt('Synthetic Radio'),'synthetic Radio favorite')
 key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,rid('fav1')) and has(n,txt('Synthetic Radio')),'Favorite saved exact synthetic Radio station')
-focus(rid('flipMenu'),'Favorites Menu in edit mode');key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,txt('Done')),'Favorites Done menu option')
+key('KEYCODE_SOFT_LEFT')
+wait(lambda n:has(n,txt('Done')),'Favorites Done native menu option')
 focus(txt('Done'),'Favorites Done');key('KEYCODE_DPAD_CENTER')
-key('KEYCODE_BACK')
-wait(lambda n:has(n,rid('flipMenu')) and has(n,rid('stationButton')),'Home after favorites')
-focus(rid('flipMenu'),'Home Menu');key('KEYCODE_DPAD_CENTER')
-wait(lambda n:has(n,txt('Settings')),'Home Settings menu item')
-focus(txt('Settings'),'Home Settings');key('KEYCODE_DPAD_CENTER')
-nodes=wait(lambda n:any(n.get('class','').endswith('ListView') for n in n),'Settings preference list')
+key('KEYCODE_SOFT_RIGHT')
+menu_wait('Favorites right softkey restores Stations Menu')
+focus(txt('Settings'),'Stations Menu Settings');key('KEYCODE_DPAD_CENTER')
+nodes=wait(lambda n:any(n.get('class','').endswith('ListView') for n in n) and has(n,txt('Theme')),'Settings preference list')
+no_actionbar(nodes)
 def palette_is(mode):
  data=subprocess.check_output(adb+['exec-out','screencap'],timeout=15)
  if len(data)<12:return False
@@ -213,38 +254,43 @@ def select_theme(choice,expected):
  assert focus_is(n,txt('Theme')),'Theme row focus lost on recreation'
  print('PASS: persisted appearance summary and restored native Theme focus',choice,flush=True)
 def open_settings():
- focus(rid('flipMenu'),'Home Menu');key('KEYCODE_DPAD_CENTER')
- wait(lambda n:has(n,txt('Settings')),'Home Settings menu item after reopen')
- focus(txt('Settings'),'Home Settings');key('KEYCODE_DPAD_CENTER')
- wait(setting_screen,'Settings preference list')
-# In the isolated guest, test explicit theme choices and actual system-night behavior.
+ open_menu()
+ focus(txt('Settings'),'Stations Menu Settings');key('KEYCODE_DPAD_CENTER')
+ n=wait(setting_screen,'Settings preference list');no_actionbar(n)
+def settings_to_home(label):
+ key('KEYCODE_SOFT_RIGHT')
+ menu_wait('Settings right softkey returns to exact Stations Menu')
+ key('KEYCODE_BACK')
+ return home_wait(label)
+# In isolated guest, verify actual effective theme changes through the same native menu.
 call('shell','cmd','uimode','night','no')
 select_theme('Dark','Dark')
-key('KEYCODE_BACK')
-wait(lambda n:has(n,rid('playButton')),'Home after Dark');palette_wait('Dark')
-# Reopen from force-stop to prove Dark persistence (only synthetic DB is present).
+settings_to_home('Home after Dark');palette_wait('Dark')
 call('shell','am','force-stop','com.shomer.jstream')
 call('shell','am','start','-W','-n','com.shomer.jstream/com.brochos.jstream.activity.HomeActivity')
-wait(lambda n:has(n,rid('playButton')),'Home reopened with explicit Dark');palette_wait('Dark')
+home_wait('Home reopened with explicit Dark');palette_wait('Dark')
 open_settings()
 select_theme('Light','Light')
-key('KEYCODE_BACK')
-wait(lambda n:has(n,rid('playButton')),'Home after Light');palette_wait('Light')
+settings_to_home('Home after Light');palette_wait('Light')
 open_settings()
 select_theme('Follow system','Light')
 call('shell','cmd','uimode','night','yes')
 wait(setting_screen,'Settings recreated under actual system dark mode');palette_wait('Dark')
-key('KEYCODE_BACK')
-wait(lambda n:has(n,rid('playButton')),'Home follows system Dark');palette_wait('Dark')
+settings_to_home('Home follows system Dark');palette_wait('Dark')
 call('shell','cmd','uimode','night','no')
-wait(lambda n:has(n,rid('playButton')),'Home recreated under actual system light mode');palette_wait('Light')
+home_wait('Home recreated under actual system light mode');palette_wait('Light')
 open_settings()
 assert has(tree(),txt('Follow system')),'theme choice did not persist'
 focus(txt('Disclaimer'),'Settings Disclaimer');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Okay')),'original read-only disclaimer dialog')
 focus(txt('Okay'),'Dismiss original disclaimer');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Disclaimer')) and not has(n,txt('Okay')),'Settings after disclaimer')
+settings_to_home('Back from Settings through Stations Menu')
+# MENU fallback maps same physical Left action. One longpress release must not
+# leave multiple menu Activities: a single Back returns to Home.
+call('shell','input','keyevent','--longpress','KEYCODE_MENU')
+menu_wait('longpress MENU fallback opens once on matching release')
 key('KEYCODE_BACK')
-wait(lambda n:has(n,rid('playButton')),'Back from Settings to Home')
+home_wait('single Back after longpress proves no duplicate menu activity')
 print('PASS: Dark, Light, Follow system, process reopen and actual system theme transitions',flush=True)
-print('PASS: navigation fixture completed with synthetic-only selection and no real station or media playback',flush=True)
+print('PASS: native TCL left/right/OK, non-interactive footer hints, all visible Menu rows, original Favorites and Settings flows, no top ActionBar; synthetic-only selections',flush=True)

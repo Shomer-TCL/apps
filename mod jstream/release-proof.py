@@ -79,7 +79,7 @@ def create(raw, aligned, signed, bt, out):
         assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
         assert 'application-debuggable' not in badging
         package.append(first.groups())
-    if package != [('com.shomer.jstream','38','2.1.7')]*3:
+    if package != [('com.shomer.jstream','39','2.1.8')]*3:
         raise ValueError('unexpected package or version')
     source = os.environ['GITHUB_SHA']
     if not re.fullmatch('[0-9a-f]{40}',source) or source != cmd('git','-C',os.environ['GITHUB_WORKSPACE'],'rev-parse','HEAD').strip():
@@ -90,7 +90,7 @@ def create(raw, aligned, signed, bt, out):
         'source_git_sha': source,
         'workflow_run_id': os.environ['GITHUB_RUN_ID'],
         'workflow_run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
-        'package': package[0][0], 'version_code': 38, 'version_name': '2.1.7', 'min_sdk':21, 'target_sdk':21,
+        'package': package[0][0], 'version_code': 39, 'version_name': '2.1.8', 'min_sdk':21, 'target_sdk':21,
         'build_output_sha256': sha(raw),
         'aligned_unsigned_apk_sha256': sha(aligned),
         'disposable_test_signed_apk_sha256': sha(signed),
@@ -98,7 +98,7 @@ def create(raw, aligned, signed, bt, out):
         'payload_sha256': payload(a),
         'payload_entry_count': len(a),
         'payload_algorithm': 'SHA-256 of compact ASCII JSON sorted [name, size, SHA-256] entry arrays; only v1 signature entries exempt; excludes signing blocks and alignment padding',
-        'offline_native_checks': {'result': 'PASS', 'api': 30, 'size': '240x320', 'densities': [120,160], 'synthetic_station_db_only': True, 'external_ipv4_ipv6_guest_egress_denied': True, 'themes':['Dark','Light','Follow system'], 'themes_persisted_and_system_transition_verified': True},
+        'offline_native_checks': {'result': 'PASS', 'api': 30, 'size': '240x320', 'densities': [120,160], 'synthetic_station_db_only': True, 'external_ipv4_ipv6_guest_egress_denied': True, 'themes':['Dark','Light','Follow system'], 'themes_persisted_and_system_transition_verified': True, 'native_softkeys': True, 'synthetic_transport_headers_redirect_timeout': True},
         'physical_device_test': False,
         'production_signing': False
     }

@@ -12,6 +12,7 @@
 
 
 # instance fields
+.field private shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
 .field public j:Ljava/util/concurrent/ConcurrentHashMap;
 
 .field private l:Lcom/brochos/jstream/activity/b;
@@ -198,6 +199,11 @@
     invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/FavsActivity;->setContentView(I)V
 
     invoke-static {p0}, Lcom/brochos/jstream/activity/FlipMenu;->bind(Landroid/app/Activity;)V
+    const v0, 0x7f0e008f
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/view/View;->setClickable(Z)V
 
     .line 131
     const/4 v0, 0x0
@@ -873,13 +879,6 @@
     :goto_0
     invoke-direct {p0}, Lcom/brochos/jstream/activity/FavsActivity;->p()V
 
-    .line 68
-    invoke-virtual {p0}, Lcom/brochos/jstream/activity/FavsActivity;->h()Landroid/support/v7/a/a;
-
-    move-result-object v0
-
-    invoke-virtual {v0, v4}, Landroid/support/v7/a/a;->a(Z)V
-
     .line 70
     invoke-virtual {p0}, Lcom/brochos/jstream/activity/FavsActivity;->getApplication()Landroid/app/Application;
 
@@ -1256,4 +1255,68 @@
     invoke-interface {v0, v1}, Landroid/view/MenuItem;->setTitle(I)Landroid/view/MenuItem;
 
     goto :goto_1
+.end method
+
+.method public dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    .locals 3
+    iget-object v0, p0, Lcom/brochos/jstream/activity/FavsActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-nez v0, :ready
+    new-instance v0, Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    invoke-direct {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;-><init>()V
+    iput-object v0, p0, Lcom/brochos/jstream/activity/FavsActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    :ready
+    invoke-virtual {p1}, Landroid/view/KeyEvent;->getKeyCode()I
+    move-result v1
+    const/4 v2, 0
+    invoke-static {v1, v2}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->kind(IZ)I
+    move-result v1
+    invoke-virtual {v0, p1, v1}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->track(Landroid/view/KeyEvent;I)I
+    move-result v1
+    if-ltz v1, :pass
+    if-eqz v1, :consume
+    invoke-virtual {p0, v1}, Lcom/brochos/jstream/activity/FavsActivity;->shomerSoftAction(I)V
+    :consume
+    const/4 v0, 0x1
+    return v0
+    :pass
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z
+    move-result v0
+    return v0
+.end method
+
+.method public onWindowFocusChanged(Z)V
+    .locals 1
+    invoke-super {p0, p1}, Lcom/brochos/jstream/activity/a;->onWindowFocusChanged(Z)V
+    if-nez p1, :done
+    iget-object v0, p0, Lcom/brochos/jstream/activity/FavsActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-eqz v0, :done
+    invoke-virtual {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->clear()V
+    :done
+    return-void
+.end method
+
+.method protected onPause()V
+    .locals 1
+    invoke-super {p0}, Lcom/brochos/jstream/activity/a;->onPause()V
+    iget-object v0, p0, Lcom/brochos/jstream/activity/FavsActivity;->shomerSoftKeys:Lcom/brochos/jstream/activity/ShomerSoftKeys;
+    if-eqz v0, :done
+    invoke-virtual {v0}, Lcom/brochos/jstream/activity/ShomerSoftKeys;->clear()V
+    :done
+    return-void
+.end method
+
+.method public shomerSoftAction(I)V
+    .locals 2
+    const/4 v0, 0x1
+    if-ne p1, v0, :back
+    const v0, 0x7f0e008f
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    if-eqz v0, :done
+    invoke-virtual {v0}, Landroid/view/View;->performClick()Z
+    return-void
+    :back
+    invoke-virtual {p0}, Landroid/app/Activity;->onBackPressed()V
+    :done
+    return-void
 .end method

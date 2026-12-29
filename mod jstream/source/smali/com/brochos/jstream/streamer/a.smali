@@ -30,6 +30,21 @@
 
 
 # direct methods
+
+.method private static shomerTransport()Lcom/google/android/a/e/f;
+    .locals 7
+    new-instance v0, Lcom/google/android/a/e/f;
+    const-string v1, "JStream"
+    const/4 v2, 0x0
+    const/4 v3, 0x0
+    const/16 v4, 0x1f40
+    const/16 v5, 0x1f40
+    const/4 v6, 0x1
+    invoke-direct/range {v0 .. v6}, Lcom/google/android/a/e/f;-><init>(Ljava/lang/String;Lcom/google/android/a/f/l;Lcom/google/android/a/e/q;IIZ)V
+    return-object v0
+.end method
+
+
 .method public constructor <init>(Landroid/content/Context;Lcom/brochos/jstream/streamer/i;)V
     .locals 3
 
@@ -405,13 +420,8 @@
     invoke-direct {v3, v0}, Lcom/google/android/a/e/e;-><init>(I)V
 
     .line 89
-    new-instance v2, Lcom/google/android/a/e/f;
-
-    const-string v0, "JStream"
-
-    const/4 v4, 0x0
-
-    invoke-direct {v2, v0, v4}, Lcom/google/android/a/e/f;-><init>(Ljava/lang/String;Lcom/google/android/a/f/l;)V
+    invoke-static {}, Lcom/brochos/jstream/streamer/a;->shomerTransport()Lcom/google/android/a/e/f;
+    move-result-object v2
 
     .line 90
     new-instance v0, Lcom/google/android/a/c/h;
