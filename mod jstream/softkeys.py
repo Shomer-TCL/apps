@@ -40,7 +40,7 @@ for loc in ('layout','layout-land'):
   play=byid(e,'playButton')
   parent=next(v for v in e.iter() if play in list(v));parent.remove(play)
   bar=byid(e,'bottomBar');bar.clear();attrs(bar,id='@id/bottomBar',orientation='horizontal',layout_width='match_parent',layout_height='wrap_content',background='?attr/shomerSoft',padding='2dp')
-  attrs(play,layout_width='0dp',layout_weight='1',layout_height='30dp',focusable='false',clickable='false',background='@android:color/transparent',padding='4dp')
+  attrs(play,layout_width='0dp',layout_weight='1',layout_height='30dp',focusable='false',focusableInTouchMode='false',clickable='false',longClickable='false',importantForAccessibility='yes',background='@android:color/transparent',padding='4dp')
   for k in ('nextFocusDown','layout_gravity'):play.attrib.pop(A+k,None)
   # Existing ImageButton remains solely an indicator; no click listener registered.
   bar.extend((hint('flipMenu','Menu'),play,hint('stationButton','Stations')))
@@ -266,6 +266,21 @@ s=once(s,'    invoke-static {p0}, Lcom/brochos/jstream/activity/FlipMenu;->bind(
 a=s.index('    .line 93\n    iget-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->q:')
 b=s.index('    .line 97\n',a);s=s[:a]+s[b:]
 s=once(s,'    const v0, 0x7f0e006e\n    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->findViewById(I)Landroid/view/View;\n    move-result-object v0\n    if-eqz v0, :flip_focus_done','    const v0, 0x7f0e0062\n    invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/HomeActivity;->findViewById(I)Landroid/view/View;\n    move-result-object v0\n    if-eqz v0, :flip_focus_done')
+# ImageButton's widget constructor can reinitialize clickable after XML parsing.
+# It remains the original ImageButton type for dynamic icon and description updates,
+# but explicitly clear the listeners and enforce inert view state after inflation.
+anchor='    iput-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->q:Landroid/widget/ImageButton;'
+s=once(s,anchor,anchor+'''
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setClickable(Z)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setLongClickable(Z)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setFocusableInTouchMode(Z)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setFocusable(Z)V
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Landroid/view/View;->setImportantForAccessibility(I)V
+''')
 # Extract old options dispatch into a named ID method. Native legacy options wrapper
 # remains valid (including fixed store/contact/share intents and original timer handler).
 old=s[s.index('.method public onOptionsItemSelected(Landroid/view/MenuItem;)Z'):s.index('.method public onPause()V')]

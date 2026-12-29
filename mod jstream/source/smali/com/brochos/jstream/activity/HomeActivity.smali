@@ -1332,6 +1332,16 @@
     check-cast v0, Landroid/widget/ImageButton;
 
     iput-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->q:Landroid/widget/ImageButton;
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setClickable(Z)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setLongClickable(Z)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setFocusableInTouchMode(Z)V
+    invoke-virtual {v0, v1}, Landroid/view/View;->setFocusable(Z)V
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Landroid/view/View;->setImportantForAccessibility(I)V
+
 
     .line 88
     const v0, 0x7f0e0066

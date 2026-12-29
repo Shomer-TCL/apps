@@ -11,6 +11,8 @@ for loc in ('layout','layout-land'):
  assert bar[0].get(A+'text')=='Menu' and bar[2].get(A+'text')=='Stations'
  assert all(v.get(A+'focusable')=='false' and v.get(A+'clickable')=='false' for v in bar)
  assert bar[1].tag=='ImageButton'
+ assert bar[1].get(A+'longClickable')=='false' and bar[1].get(A+'focusableInTouchMode')=='false'
+ assert bar[1].get(A+'importantForAccessibility')=='yes'
  assert t.get(A+'focusable')=='true'
  for n in ('favorites','favorites2'):
   t=root(f'res/{loc}/{n}.xml')
@@ -35,6 +37,14 @@ k=read(sm+'ShomerSoftKeys.smali')
 for v in ('getRepeatCount','getDownTime','getDeviceId','getKeyCode','isCanceled','0x52','0x17','0x42','0xa0','cmp-long'):
  assert v in k
 h=read(sm+'HomeActivity.smali')
+# Runtime constructor overrides are guarded separately from XML expectations.
+indicator=h.split('iput-object v0, p0, Lcom/brochos/jstream/activity/HomeActivity;->q:Landroid/widget/ImageButton;',1)[1].split('.line 88',1)[0]
+assert 'const/4 v1, 0x0' in indicator
+for method in ('setOnClickListener(Landroid/view/View$OnClickListener;)V','setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V','setClickable(Z)V','setLongClickable(Z)V','setFocusableInTouchMode(Z)V','setFocusable(Z)V'):
+ assert 'invoke-virtual {v0, v1}, Landroid/view/View;->'+method in indicator
+assert 'const/4 v1, 0x1\n    invoke-virtual {v0, v1}, Landroid/view/View;->setImportantForAccessibility(I)V' in indicator
+assert 'Landroid/widget/ImageButton;->setImageResource(I)V' in h
+
 assert '->shomerOpenStations(Z)V' in h and '->shomerChooseMenu(I)Z' in h
 assert 'shomerMenuAction' in h and '->p()V' in h and '->q()V' in h
 assert '->bind(Landroid/app/Activity;)V' not in h
