@@ -164,6 +164,8 @@
 
     .line 179
     :cond_3
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/j;->e:Lcom/brochos/jstream/streamer/f;
+    if-eqz v0, :cond_0
     invoke-virtual {p0}, Lcom/brochos/jstream/streamer/j;->c()V
 
     goto :goto_0
@@ -395,7 +397,7 @@
     .prologue
     .line 122
     iget-object v0, p0, Lcom/brochos/jstream/streamer/j;->e:Lcom/brochos/jstream/streamer/f;
-
+    if-eqz v0, :already_released
     invoke-virtual {v0}, Lcom/brochos/jstream/streamer/f;->b()V
 
     .line 123
@@ -404,6 +406,7 @@
     iput-object v0, p0, Lcom/brochos/jstream/streamer/j;->e:Lcom/brochos/jstream/streamer/f;
 
     .line 124
+    :already_released
     return-void
 .end method
 

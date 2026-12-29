@@ -1051,15 +1051,14 @@
 .end method
 
 .method private l()Z
-    .locals 1
-
-    .prologue
-    .line 650
+    .locals 2
     iget-object v0, p0, Lcom/google/android/a/c/h;->B:Ljava/io/IOException;
-
-    instance-of v0, v0, Lcom/google/android/a/c/l;
-
-    return v0
+    instance-of v1, v0, Lcom/google/android/a/c/l;
+    if-nez v1, :fatal
+    invoke-static {v0}, Lcom/brochos/jstream/streamer/ShomerFailure;->blockRetry(Ljava/lang/Throwable;)Z
+    move-result v1
+    :fatal
+    return v1
 .end method
 
 

@@ -11,6 +11,7 @@
 
 
 # instance fields
+.field private volatile shomerClosed:Z
 .field private a:Landroid/content/Context;
 
 .field private b:Landroid/os/Handler;
@@ -78,6 +79,15 @@
     const/4 v4, 0x1
 
     .line 102
+    iget-boolean v0, p0, Lcom/brochos/jstream/streamer/f;->shomerClosed:Z
+    if-eqz v0, :shomer_open
+    return-void
+    :shomer_open
+    if-nez p2, :legacy_proxy_path
+    invoke-virtual {p1}, Lcom/brochos/jstream/Station;->c()Ljava/lang/String;
+    move-result-object v0
+    goto :goto_0
+    :legacy_proxy_path
     .line 105
     invoke-virtual {p1}, Lcom/brochos/jstream/Station;->c()Ljava/lang/String;
 
@@ -279,7 +289,7 @@
     .line 176
     iget-object v1, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
 
-    invoke-virtual {v1, v0}, Landroid/media/MediaPlayer;->setDataSource(Ljava/lang/String;)V
+    invoke-direct {p0, v1, v0, p2}, Lcom/brochos/jstream/streamer/f;->shomerSource(Landroid/media/MediaPlayer;Ljava/lang/String;Z)V
 
     .line 179
     iget-object v1, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
@@ -310,6 +320,7 @@
     .catch Ljava/lang/IllegalArgumentException; {:try_start_2 .. :try_end_2} :catch_0
     .catch Ljava/lang/IllegalStateException; {:try_start_2 .. :try_end_2} :catch_1
     .catch Ljava/io/IOException; {:try_start_2 .. :try_end_2} :catch_3
+    .catch Ljava/lang/SecurityException; {:try_start_2 .. :try_end_2} :catch_shomer_security
 
     .line 217
     :goto_3
@@ -424,63 +435,22 @@
     .line 188
     :catch_0
     move-exception v0
-
-    .line 192
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
-
-    invoke-virtual {p0, v0, v4, v5}, Lcom/brochos/jstream/streamer/f;->onError(Landroid/media/MediaPlayer;II)Z
-
-    goto :goto_3
-
-    .line 194
+    goto :source_failure
     :catch_1
-    move-exception v1
-
-    .line 198
-    iget-object v1, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
-
-    invoke-virtual {v1}, Landroid/media/MediaPlayer;->reset()V
-
-    .line 200
-    :try_start_3
-    iget-object v1, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
-
-    invoke-virtual {v1, v0}, Landroid/media/MediaPlayer;->setDataSource(Ljava/lang/String;)V
-    :try_end_3
-    .catch Ljava/lang/IllegalArgumentException; {:try_start_3 .. :try_end_3} :catch_2
-    .catch Ljava/lang/IllegalStateException; {:try_start_3 .. :try_end_3} :catch_5
-    .catch Ljava/io/IOException; {:try_start_3 .. :try_end_3} :catch_4
-
-    goto :goto_3
-
-    .line 201
-    :catch_2
     move-exception v0
-
-    goto :goto_3
-
-    .line 209
+    goto :source_failure
     :catch_3
     move-exception v0
-
-    .line 213
+    :source_failure
     iget-object v0, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
-
     invoke-virtual {p0, v0, v4, v5}, Lcom/brochos/jstream/streamer/f;->onError(Landroid/media/MediaPlayer;II)Z
-
-    goto :goto_3
-
-    .line 205
-    :catch_4
+    return-void
+    :catch_shomer_security
     move-exception v0
-
-    goto :goto_3
-
-    .line 203
-    :catch_5
-    move-exception v0
-
-    goto :goto_3
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/f;->c:Landroid/media/MediaPlayer;
+    const/16 v4, 0x5353
+    invoke-virtual {p0, v0, v4, v5}, Lcom/brochos/jstream/streamer/f;->onError(Landroid/media/MediaPlayer;II)Z
+    return-void
 
     .line 154
     :catch_6
@@ -772,6 +742,8 @@
 
     .prologue
     .line 92
+    const/4 v0, 0x1
+    iput-boolean v0, p0, Lcom/brochos/jstream/streamer/f;->shomerClosed:Z
     const/4 v0, 0x4
 
     invoke-virtual {p0, v0}, Lcom/brochos/jstream/streamer/f;->sendEmptyMessage(I)Z
@@ -989,17 +961,63 @@
     iput v0, p0, Lcom/brochos/jstream/streamer/f;->f:I
 
     .line 382
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/f;->b:Landroid/os/Handler;
-
-    const/16 v1, 0xb
-
-    invoke-virtual {v0, v1}, Landroid/os/Handler;->sendEmptyMessage(I)Z
-
-    .line 384
+    iget-boolean v0, p0, Lcom/brochos/jstream/streamer/f;->shomerClosed:Z
+    if-nez v0, :goto_0
+    :try_start_shomer
     invoke-virtual {p1}, Landroid/media/MediaPlayer;->start()V
-
-    .line 386
+    :try_end_shomer
+    .catch Ljava/lang/IllegalStateException; {:try_start_shomer .. :try_end_shomer} :catch_shomer
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/f;->b:Landroid/os/Handler;
+    const/16 v1, 0xb
+    invoke-virtual {v0, v1}, Landroid/os/Handler;->sendEmptyMessage(I)Z
     invoke-direct {p0}, Lcom/brochos/jstream/streamer/f;->e()V
-
     goto :goto_0
+    :catch_shomer
+    move-exception v0
+    const/4 v0, 0x1
+    const/4 v1, 0x0
+    invoke-virtual {p0, p1, v0, v1}, Lcom/brochos/jstream/streamer/f;->onError(Landroid/media/MediaPlayer;II)Z
+    return-void
+.end method
+
+.method private shomerSource(Landroid/media/MediaPlayer;Ljava/lang/String;Z)V
+    .locals 4
+    if-eqz p3, :direct
+    invoke-virtual {p1, p2}, Landroid/media/MediaPlayer;->setDataSource(Ljava/lang/String;)V
+    return-void
+    :direct
+    invoke-static {p2}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;
+    move-result-object v0
+    invoke-virtual {v0}, Landroid/net/Uri;->getScheme()Ljava/lang/String;
+    move-result-object v1
+    const-string v2, "http"
+    invoke-virtual {v2, v1}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    move-result v2
+    if-nez v2, :host
+    const-string v2, "https"
+    invoke-virtual {v2, v1}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    move-result v2
+    if-eqz v2, :reject
+    :host
+    invoke-virtual {v0}, Landroid/net/Uri;->getHost()Ljava/lang/String;
+    move-result-object v1
+    if-eqz v1, :reject
+    invoke-virtual {v1}, Ljava/lang/String;->isEmpty()Z
+    move-result v1
+    if-nez v1, :reject
+    invoke-virtual {v0}, Landroid/net/Uri;->getUserInfo()Ljava/lang/String;
+    move-result-object v1
+    if-nez v1, :reject
+    const-string v1, "android-allow-cross-domain-redirect"
+    const-string v2, "0"
+    invoke-static {v1, v2}, Ljava/util/Collections;->singletonMap(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;
+    move-result-object v1
+    iget-object v2, p0, Lcom/brochos/jstream/streamer/f;->a:Landroid/content/Context;
+    invoke-virtual {p1, v2, v0, v1}, Landroid/media/MediaPlayer;->setDataSource(Landroid/content/Context;Landroid/net/Uri;Ljava/util/Map;)V
+    return-void
+    :reject
+    new-instance v0, Ljava/lang/IllegalArgumentException;
+    const-string v1, "Unsupported station source"
+    invoke-direct {v0, v1}, Ljava/lang/IllegalArgumentException;-><init>(Ljava/lang/String;)V
+    throw v0
 .end method

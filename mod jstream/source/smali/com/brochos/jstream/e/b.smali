@@ -508,6 +508,40 @@
 
     .line 233
     :cond_3
+    invoke-interface {v1}, Lorg/apache/http/HttpResponse;->getStatusLine()Lorg/apache/http/StatusLine;
+    move-result-object v0
+    invoke-interface {v0}, Lorg/apache/http/StatusLine;->getStatusCode()I
+    move-result v11
+    const/16 v0, 0xc8
+    if-lt v11, v0, :shomer_http_reject
+    const/16 v0, 0x12b
+    if-gt v11, v0, :shomer_http_reject
+    const-string v0, "Content-Type"
+    invoke-interface {v1, v0}, Lorg/apache/http/HttpResponse;->getLastHeader(Ljava/lang/String;)Lorg/apache/http/Header;
+    move-result-object v0
+    if-eqz v0, :shomer_audio
+    invoke-interface {v0}, Lorg/apache/http/Header;->getValue()Ljava/lang/String;
+    move-result-object v0
+    invoke-static {v0}, Lcom/brochos/jstream/streamer/ShomerFailure;->isDocumentMime(Ljava/lang/String;)Z
+    move-result v0
+    if-eqz v0, :shomer_audio
+    const/16 v0, 0x534d
+    const/4 v11, 0x0
+    goto :shomer_reject
+    :shomer_http_reject
+    const/16 v0, 0x5348
+    :shomer_reject
+    iget-object v9, p0, Lcom/brochos/jstream/e/b;->f:Landroid/os/Handler;
+    if-eqz v9, :shomer_abort
+    const/16 v10, 0xc
+    invoke-virtual {v9, v10, v0, v11}, Landroid/os/Handler;->obtainMessage(III)Landroid/os/Message;
+    move-result-object v9
+    invoke-virtual {v9}, Landroid/os/Message;->sendToTarget()V
+    :shomer_abort
+    invoke-virtual {v8}, Lorg/apache/http/client/methods/HttpGet;->abort()V
+    const/4 v0, 0x1
+    return v0
+    :shomer_audio
     const-string v0, "icy-metaint"
 
     invoke-interface {v1, v0}, Lorg/apache/http/HttpResponse;->getLastHeader(Ljava/lang/String;)Lorg/apache/http/Header;

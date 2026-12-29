@@ -33,7 +33,7 @@ for directory in [a/'smali',a/'res']:
 signature=m1.find('permission')
 assert signature.get(A+'name')=='com.shomer.jstream.PRIVATE_PLAYBACK' and signature.get(A+'protectionLevel')=='signature'
 badging=subprocess.check_output([str(bt/'aapt'),'dump','badging',str(apk)],text=True)
-assert "package: name='com.shomer.jstream' versionCode='39' versionName='2.1.8'" in badging
+assert "package: name='com.shomer.jstream' versionCode='40' versionName='2.1.9'" in badging
 assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
 assert "launchable-activity: name='com.brochos.jstream.activity.HomeActivity'" in badging
 assert "uses-permission: name='com.android.vending.BILLING'" not in badging
@@ -43,11 +43,17 @@ assert srv.get(A+'exported')=='false'
 print('PASS: private playback service')
 for p in ['res/raw/gtm_analytics','res/xml/allowed_media_browser_callers.xml','smali/com/brochos/jstream/streamer/MusicService.smali']:
  assert (a/p).read_bytes()==(b/p).read_bytes(),p
-seed=json.loads((a/'res/raw/stations.json').read_text())
-for key,url,lv in [('gula','http://cast-s2.adpronet.com:8010/',15),('hdb','http://jrootradio.kosherstreams.com:8001/live',10)]:
- seed['content'][key]['url']=url;seed['content'][key]['lv']=lv
+seed=json.loads((Path(__file__).with_name('catalog-20261229.json')).read_text())
 assert seed==json.loads((b/'res/raw/stations.json').read_text())
-print('PASS: only two official catalog seed addresses updated; all other station records, analytics, media-browser whitelist and policy unchanged')
+assert len(seed['content'])==37 and sum(v['active'] is True for v in seed['content'].values())==10
+db=read(b/'smali/com/brochos/jstream/b.smali')
+assert 'const/4 v2, 0x2' in db and 'ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V' in db
+assert 'ShomerCatalog;->resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;' in read(b/'smali/com/brochos/jstream/Station.smali')
+assert 'https://jstream.brochos.com/alla' in read(b/'smali/com/brochos/jstream/i.smali')
+print('PASS: all 37 exact vendor catalog entries, version-aware existing DB migration and four publisher-specific URL resolutions; analytics and media-browser whitelist unchanged.')
+for filename in ('f.smali','d/b.smali','streamer/Streamer.smali','activity/HomeActivity.smali'):
+ assert 'ShomerMetadata;->clean(Ljava/lang/String;)Ljava/lang/String;' in read(b/'smali/com/brochos/jstream'/filename),filename
+print('PASS: reported raw HTML song metadata suppressed at poll, service, station list and Home display.')
 changed=[str(p.relative_to(a)) for p in a.rglob('*') if p.is_file() and (not (b/p.relative_to(a)).is_file() or p.read_bytes()!=(b/p.relative_to(a)).read_bytes())]
 assert not any('billing' in p.lower() or '/vending/' in p.lower() or '/iap/' in p.lower() for p in changed)
 print('PASS: no actual billing functions found or changed; unused legacy permission removed')

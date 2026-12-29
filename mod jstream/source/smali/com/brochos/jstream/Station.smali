@@ -204,13 +204,15 @@
 .end method
 
 .method public c()Ljava/lang/String;
-    .locals 1
+    .locals 2
 
     .prologue
     .line 76
-    iget-object v0, p0, Lcom/brochos/jstream/Station;->d:Ljava/lang/String;
-
-    return-object v0
+    iget-object v0, p0, Lcom/brochos/jstream/Station;->c:Ljava/lang/String;
+    iget-object v1, p0, Lcom/brochos/jstream/Station;->d:Ljava/lang/String;
+    invoke-static {v0, v1}, Lcom/brochos/jstream/ShomerCatalog;->resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v1
+    return-object v1
 .end method
 
 .method public d()Z

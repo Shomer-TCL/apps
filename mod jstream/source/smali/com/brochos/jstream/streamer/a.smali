@@ -481,33 +481,92 @@
 .end method
 
 .method public a(Lcom/google/android/a/e;)V
-    .locals 3
-
-    .prologue
-    const/4 v2, 0x1
-
-    .line 261
+    .locals 6
     iget-object v0, p0, Lcom/brochos/jstream/streamer/a;->d:Lcom/brochos/jstream/streamer/i;
-
-    if-eqz v0, :cond_0
-
-    .line 262
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/a;->d:Lcom/brochos/jstream/streamer/i;
-
-    const/16 v1, 0x265
-
-    invoke-interface {v0, v2, v1}, Lcom/brochos/jstream/streamer/i;->a(II)V
-
-    .line 265
-    :cond_0
+    if-eqz v0, :cleanup
+    move-object v1, p1
+    const/16 v2, 0x8
+    :chain
+    if-eqz v1, :generic
+    if-lez v2, :generic
+    instance-of v3, v1, Lcom/google/android/a/e/j;
+    if-eqz v3, :shomer_http
+    const/16 v3, 0x534d
+    const/4 v4, 0x0
+    goto :report
+    :shomer_http
+    instance-of v3, v1, Lcom/google/android/a/e/k;
+    if-eqz v3, :tls
+    check-cast v1, Lcom/google/android/a/e/k;
+    iget v4, v1, Lcom/google/android/a/e/k;->b:I
+    const/16 v3, 0x64
+    if-lt v4, v3, :generic
+    const/16 v3, 0x257
+    if-gt v4, v3, :generic
+    const/16 v3, 0x5348
+    goto :report
+    :tls
+    instance-of v3, v1, Ljavax/net/ssl/SSLException;
+    if-nez v3, :tls_error
+    instance-of v3, v1, Ljava/security/cert/CertificateException;
+    if-nez v3, :tls_error
+    instance-of v3, v1, Ljava/lang/SecurityException;
+    if-nez v3, :security_error
+    instance-of v3, v1, Landroid/media/MediaCodec$CryptoException;
+    if-nez v3, :security_error
+    instance-of v3, v1, Ljava/net/UnknownHostException;
+    if-eqz v3, :protocol
+    const/16 v3, 0x5344
+    const/4 v4, 0x0
+    goto :report
+    :tls_error
+    const/16 v3, 0x5354
+    const/4 v4, 0x0
+    goto :report
+    :security_error
+    const/16 v3, 0x5353
+    const/4 v4, 0x0
+    goto :report
+    :protocol
+    instance-of v3, v1, Ljava/net/ProtocolException;
+    if-nez v3, :check_redirect
+    instance-of v3, v1, Ljava/net/NoRouteToHostException;
+    if-eqz v3, :next
+    :check_redirect
+    invoke-virtual {v1}, Ljava/lang/Throwable;->getMessage()Ljava/lang/String;
+    move-result-object v3
+    if-eqz v3, :next
+    const-string v4, "Unsupported protocol redirect"
+    invoke-virtual {v3, v4}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v5
+    if-nez v5, :redirect
+    const-string v4, "Null location redirect"
+    invoke-virtual {v3, v4}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v5
+    if-nez v5, :redirect
+    const-string v4, "Too many redirects"
+    invoke-virtual {v3, v4}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v5
+    if-eqz v5, :next
+    :redirect
+    const/16 v3, 0x5350
+    const/4 v4, 0x0
+    goto :report
+    :next
+    invoke-virtual {v1}, Ljava/lang/Throwable;->getCause()Ljava/lang/Throwable;
+    move-result-object v1
+    add-int/lit8 v2, v2, -0x1
+    goto :chain
+    :generic
+    const/4 v3, 0x1
+    const/16 v4, 0x265
+    :report
+    invoke-interface {v0, v3, v4}, Lcom/brochos/jstream/streamer/i;->a(II)V
+    :cleanup
     iget-object v0, p0, Lcom/brochos/jstream/streamer/a;->e:Lcom/brochos/jstream/streamer/b;
-
-    invoke-virtual {v0, v2}, Lcom/brochos/jstream/streamer/b;->removeMessages(I)V
-
-    .line 267
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Lcom/brochos/jstream/streamer/b;->removeMessages(I)V
     invoke-direct {p0}, Lcom/brochos/jstream/streamer/a;->i()V
-
-    .line 268
     return-void
 .end method
 

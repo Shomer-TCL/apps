@@ -31,7 +31,7 @@
     .line 41
     new-instance v0, Ljava/lang/StringBuilder;
 
-    const-string v1, "http://jstream.brochos.com/query?k="
+    const-string v1, "https://jstream.brochos.com/query?k="
 
     invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
 
@@ -159,8 +159,11 @@
 
     move-result-object v0
 
-    invoke-static {v0}, Lorg/apache/http/util/EntityUtils;->toString(Lorg/apache/http/HttpEntity;)Ljava/lang/String;
+    const/16 v2, 0x1000
+    invoke-static {v0, v2}, Lcom/brochos/jstream/ShomerMetadata;->readSmall(Lorg/apache/http/HttpEntity;I)Ljava/lang/String;
 
+    move-result-object v0
+    invoke-static {v0}, Lcom/brochos/jstream/ShomerMetadata;->clean(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
 
     .line 69
@@ -178,6 +181,7 @@
 
     .line 70
     :cond_0
+    iput-object v0, p0, Lcom/brochos/jstream/f;->c:Ljava/lang/String;
     iget-object v1, p0, Lcom/brochos/jstream/f;->d:Landroid/os/Handler;
 
     const v2, 0x95a89

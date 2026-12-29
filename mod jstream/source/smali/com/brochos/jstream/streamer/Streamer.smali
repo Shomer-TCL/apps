@@ -9,6 +9,8 @@
 
 
 # instance fields
+.field private shomerAttempt:Lcom/brochos/jstream/streamer/ShomerAttempt;
+.field private shomerEngine:I
 .field public a:Lcom/brochos/jstream/a/b;
 
 .field private b:Z
@@ -648,6 +650,8 @@
     if-eqz v1, :cond_b
 
     .line 728
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerReleaseAttempt()Z
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->j()V
     invoke-virtual {p0}, Lcom/brochos/jstream/streamer/Streamer;->stopSelf()V
 
     goto/16 :goto_0
@@ -840,11 +844,10 @@
     invoke-virtual {v0, v3}, Lcom/brochos/jstream/e;->b(I)V
 
     .line 415
-    if-nez p2, :cond_1
-
-    .line 416
-    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->h()V
-
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerReleaseAttempt()Z
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->j()V
+    const/4 v0, 0x0
+    iput-boolean v0, p0, Lcom/brochos/jstream/streamer/Streamer;->e:Z
     .line 420
     :cond_1
     invoke-direct {p0, v5}, Lcom/brochos/jstream/streamer/Streamer;->d(Ljava/lang/String;)V
@@ -979,6 +982,16 @@
 
     invoke-virtual {v0, v1}, Lcom/brochos/jstream/streamer/n;->removeMessages(I)V
 
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerReleaseAttempt()Z
+    move-result v0
+    if-nez v0, :released_before_lookup
+    const/16 v0, 0x5355
+    const/4 v1, 0x0
+    invoke-virtual {p0, v0, v1}, Lcom/brochos/jstream/streamer/Streamer;->a(II)V
+    return-void
+    :released_before_lookup
+    const/4 v0, 0x0
+    iput-boolean v0, p0, Lcom/brochos/jstream/streamer/Streamer;->e:Z
     .line 323
     const/4 v0, 0x0
 
@@ -1011,9 +1024,9 @@
     const/4 v2, 0x0
 
     .line 342
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    if-nez v0, :cond_1
+    iget-boolean v0, p0, Lcom/brochos/jstream/streamer/Streamer;->b:Z
+    if-nez v0, :cond_0
+    if-nez p1, :cond_1
 
     .line 394
     :cond_0
@@ -1125,25 +1138,15 @@
     invoke-virtual {v0, v5}, Lcom/brochos/jstream/e;->a(I)V
 
     .line 382
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    if-eqz v0, :cond_5
-
-    .line 384
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->l:Landroid/content/SharedPreferences;
-
-    invoke-static {v0, p0, p0, v1}, Lcom/brochos/jstream/streamer/g;->a(Lcom/brochos/jstream/streamer/h;Landroid/content/Context;Lcom/brochos/jstream/streamer/i;Landroid/content/SharedPreferences;)Lcom/brochos/jstream/streamer/h;
-
-    move-result-object v0
-
-    iput-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    .line 385
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    invoke-interface {v0, p1}, Lcom/brochos/jstream/streamer/h;->a(Lcom/brochos/jstream/Station;)V
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->l:Landroid/content/SharedPreferences;
+    invoke-static {v0}, Lcom/brochos/jstream/streamer/g;->a(Landroid/content/SharedPreferences;)I
+    move-result v0
+    invoke-static {p1, v0}, Lcom/brochos/jstream/streamer/ShomerFailure;->initialEngine(Lcom/brochos/jstream/Station;I)I
+    move-result v0
+    invoke-direct {p0, p1, v0}, Lcom/brochos/jstream/streamer/Streamer;->shomerStartAttempt(Lcom/brochos/jstream/Station;I)V
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->e()Z
+    move-result v0
+    if-eqz v0, :cond_0
 
     .line 388
     :cond_5
@@ -1655,36 +1658,28 @@
     .line 607
     :cond_0
     iget-boolean v0, p0, Lcom/brochos/jstream/streamer/Streamer;->e:Z
-
-    if-eqz v0, :cond_2
-
+    if-eqz v0, :done
     invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->e()Z
-
     move-result v0
-
-    if-eqz v0, :cond_2
-
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    if-eqz v0, :cond_2
-
-    .line 608
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    invoke-interface {v0}, Lcom/brochos/jstream/streamer/h;->b()V
-
-    .line 613
-    :cond_1
-    :goto_0
+    if-eqz v0, :done
+    const/4 v0, 0x0
+    iput-boolean v0, p0, Lcom/brochos/jstream/streamer/Streamer;->e:Z
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerWifiAllowed()Z
+    move-result v0
+    if-eqz v0, :no_wifi
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->f:Lcom/brochos/jstream/e;
+    invoke-virtual {v0}, Lcom/brochos/jstream/e;->e()Lcom/brochos/jstream/Station;
+    move-result-object v0
+    if-eqz v0, :done
+    iget v1, p0, Lcom/brochos/jstream/streamer/Streamer;->shomerEngine:I
+    invoke-direct {p0, v0, v1}, Lcom/brochos/jstream/streamer/Streamer;->shomerStartAttempt(Lcom/brochos/jstream/Station;I)V
     return-void
-
-    .line 610
-    :cond_2
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    if-nez v0, :cond_1
-
-    goto :goto_0
+    :no_wifi
+    const/4 v0, 0x0
+    const/4 v1, 0x0
+    invoke-direct {p0, v0, v1}, Lcom/brochos/jstream/streamer/Streamer;->a(ZLjava/lang/String;)V
+    :done
+    return-void
 .end method
 
 .method public a(I)V
@@ -1706,90 +1701,96 @@
 .end method
 
 .method public a(II)V
-    .locals 2
-
-    .prologue
-    .line 453
+    .locals 3
     const/4 v0, 0x0
-
     const-string v1, "err"
-
     invoke-direct {p0, v0, v1}, Lcom/brochos/jstream/streamer/Streamer;->a(ZLjava/lang/String;)V
-
-    .line 456
-    invoke-virtual {p0}, Lcom/brochos/jstream/streamer/Streamer;->c()Z
-
-    move-result v0
-
-    if-nez v0, :cond_0
-
-    .line 457
-    const-string v0, "No Internet Connection"
-
-    invoke-direct {p0, v0}, Lcom/brochos/jstream/streamer/Streamer;->a(Ljava/lang/CharSequence;)V
-
-    .line 485
-    :goto_0
-    return-void
-
-    .line 471
-    :cond_0
-    sparse-switch p1, :sswitch_data_0
-
-    .line 482
-    const-string v0, "Unknown Error Occured"
-
-    .line 484
-    :goto_1
-    invoke-direct {p0, v0}, Lcom/brochos/jstream/streamer/Streamer;->a(Ljava/lang/CharSequence;)V
-
-    goto :goto_0
-
-    .line 473
-    :sswitch_0
-    const-string v0, "Not valid for Playback Error"
-
-    goto :goto_1
-
-    .line 476
-    :sswitch_1
-    const-string v0, "Server Died Error"
-
-    goto :goto_1
-
-    .line 479
-    :sswitch_2
+    const/16 v0, 0x5348
+    if-ne p1, v0, :tls
     new-instance v0, Ljava/lang/StringBuilder;
-
-    const-string v1, "Error ("
-
+    const-string v1, "Station HTTP error ("
     invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    invoke-virtual {v0, p1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
-    const-string v1, ") "
-
-    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v0
-
     invoke-virtual {v0, p2}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-
+    const-string v1, ")"
+    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    goto :built
+    :tls
+    const/16 v0, 0x534d
+    if-ne p1, v0, :tls_actual
+    const-string v0, "Station returned a non-audio document"
+    goto :notify
+    :tls_actual
+    const/16 v0, 0x5354
+    if-ne p1, v0, :protocol
+    const-string v0, "Station secure connection failed"
+    goto :notify
+    :protocol
+    const/16 v0, 0x5350
+    if-ne p1, v0, :dns
+    const-string v0, "Station redirect not supported"
+    goto :notify
+    :dns
+    const/16 v0, 0x5355
+    if-ne p1, v0, :source_permission
+    const-string v0, "Previous playback engine could not stop"
+    goto :notify
+    :source_permission
+    const/16 v0, 0x5353
+    if-ne p1, v0, :dns_actual
+    const-string v0, "Station source access denied"
+    goto :notify
+    :dns_actual
+    const/16 v0, 0x5344
+    if-ne p1, v0, :timeout
+    const-string v0, "Station host could not be found"
+    goto :notify
+    :timeout
+    const/16 v0, 0x5357
+    if-eq p1, v0, :timed_out
+    const/16 v0, -0x6e
+    if-ne p2, v0, :offline
+    :timed_out
+    const-string v0, "Station playback timed out"
+    goto :notify
+    :offline
+    invoke-virtual {p0}, Lcom/brochos/jstream/streamer/Streamer;->c()Z
+    move-result v0
+    if-nez v0, :native_error
+    const-string v0, "No Internet Connection"
+    goto :notify
+    :native_error
+    const/16 v0, -0x3ec
+    if-ne p2, v0, :format
+    const-string v0, "Station connection failed"
+    goto :notify
+    :format
+    const/16 v0, -0x3ef
+    if-eq p2, v0, :unsupported
+    const/16 v0, -0x3f2
+    if-eq p2, v0, :unsupported
+    const/16 v0, 0x265
+    if-ne p2, v0, :numeric
+    :unsupported
+    const-string v0, "Station audio format not supported"
+    goto :notify
+    :numeric
+    new-instance v0, Ljava/lang/StringBuilder;
+    const-string v1, "Station playback error ("
+    invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+    invoke-virtual {v0, p1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    const-string v1, ", "
+    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {v0, p2}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    const-string v1, ")"
+    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    :built
+    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
     move-result-object v0
-
-    goto :goto_1
-
-    .line 471
-    nop
-
-    :sswitch_data_0
-    .sparse-switch
-        0x1 -> :sswitch_2
-        0x64 -> :sswitch_1
-        0xc8 -> :sswitch_0
-    .end sparse-switch
+    :notify
+    const-string v1, "JStreamPlayback"
+    invoke-static {v1, v0}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+    invoke-direct {p0, v0}, Lcom/brochos/jstream/streamer/Streamer;->a(Ljava/lang/CharSequence;)V
+    return-void
 .end method
 
 .method public a(Landroid/os/Message;)V
@@ -1951,7 +1952,7 @@
 
     .prologue
     .line 539
-    invoke-virtual {p1}, Ljava/lang/String;->trim()Ljava/lang/String;
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerMetadata;->clean(Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object v0
 
@@ -2093,9 +2094,7 @@
     iput-boolean v2, p0, Lcom/brochos/jstream/streamer/Streamer;->e:Z
 
     .line 628
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    invoke-interface {v0}, Lcom/brochos/jstream/streamer/h;->c()V
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerReleaseAttempt()Z
 
     .line 630
     iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->f:Lcom/brochos/jstream/e;
@@ -2385,17 +2384,6 @@
 
     iput-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->l:Landroid/content/SharedPreferences;
 
-    .line 179
-    const/4 v0, 0x0
-
-    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->l:Landroid/content/SharedPreferences;
-
-    invoke-static {v0, p0, p0, v1}, Lcom/brochos/jstream/streamer/g;->a(Lcom/brochos/jstream/streamer/h;Landroid/content/Context;Lcom/brochos/jstream/streamer/i;Landroid/content/SharedPreferences;)Lcom/brochos/jstream/streamer/h;
-
-    move-result-object v0
-
-    iput-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
     .line 181
     new-instance v0, Landroid/content/IntentFilter;
 
@@ -2561,17 +2549,7 @@
     invoke-virtual {p0, v0}, Lcom/brochos/jstream/streamer/Streamer;->unregisterReceiver(Landroid/content/BroadcastReceiver;)V
 
     .line 238
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    if-eqz v0, :cond_1
-
-    .line 239
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
-
-    invoke-interface {v0}, Lcom/brochos/jstream/streamer/h;->d()V
-
-    .line 240
-    iput-object v2, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerReleaseAttempt()Z
 
     .line 243
     :cond_1
@@ -2691,4 +2669,201 @@
     const/4 v0, 0x2
 
     return v0
+.end method
+
+.method private shomerWifiAllowed()Z
+    .locals 3
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->l:Landroid/content/SharedPreferences;
+    const-string v1, "onlyWifi"
+    const/4 v2, 0x0
+    invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z
+    move-result v0
+    if-eqz v0, :allowed
+    invoke-virtual {p0}, Lcom/brochos/jstream/streamer/Streamer;->d()Z
+    move-result v0
+    return v0
+    :allowed
+    const/4 v0, 0x1
+    return v0
+.end method
+
+.method private shomerReleaseAttempt()Z
+    .locals 4
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->shomerAttempt:Lcom/brochos/jstream/streamer/ShomerAttempt;
+    const/4 v1, 0x0
+    iput-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->shomerAttempt:Lcom/brochos/jstream/streamer/ShomerAttempt;
+    if-eqz v0, :engine
+    iget-object v2, p0, Lcom/brochos/jstream/streamer/Streamer;->c:Lcom/brochos/jstream/streamer/n;
+    invoke-virtual {v2, v0}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
+    :engine
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
+    if-eqz v0, :done
+    :try_start_release
+    invoke-interface {v0}, Lcom/brochos/jstream/streamer/h;->d()V
+    :try_end_release
+    .catch Ljava/lang/RuntimeException; {:try_start_release .. :try_end_release} :catch_release
+    iput-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
+    :done
+    const/4 v0, 0x1
+    return v0
+    :catch_release
+    move-exception v0
+    const-string v2, "JStreamPlayback"
+    const-string v3, "Previous engine release failed"
+    invoke-static {v2, v3}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
+    const/4 v0, 0x0
+    return v0
+.end method
+
+.method public shomerCallbackActive(Lcom/brochos/jstream/streamer/ShomerAttempt;)Z
+    .locals 3
+    const/4 v0, 0x0
+    if-eqz p1, :done
+    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->shomerAttempt:Lcom/brochos/jstream/streamer/ShomerAttempt;
+    if-ne v1, p1, :done
+    iget-boolean v1, p0, Lcom/brochos/jstream/streamer/Streamer;->b:Z
+    if-nez v1, :done
+    iget-boolean v1, p0, Lcom/brochos/jstream/streamer/Streamer;->e:Z
+    if-nez v1, :done
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->e()Z
+    move-result v1
+    if-eqz v1, :done
+    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->f:Lcom/brochos/jstream/e;
+    invoke-virtual {v1}, Lcom/brochos/jstream/e;->e()Lcom/brochos/jstream/Station;
+    move-result-object v1
+    iget-object v2, p1, Lcom/brochos/jstream/streamer/ShomerAttempt;->station:Lcom/brochos/jstream/Station;
+    if-ne v1, v2, :done
+    const/4 v0, 0x1
+    :done
+    return v0
+.end method
+
+.method public shomerReady(Lcom/brochos/jstream/streamer/ShomerAttempt;)V
+    .locals 2
+    invoke-virtual {p0, p1}, Lcom/brochos/jstream/streamer/Streamer;->shomerCallbackActive(Lcom/brochos/jstream/streamer/ShomerAttempt;)Z
+    move-result v0
+    if-eqz v0, :done
+    iget-boolean v0, p1, Lcom/brochos/jstream/streamer/ShomerAttempt;->ready:Z
+    if-nez v0, :done
+    const/4 v0, 0x1
+    iput-boolean v0, p1, Lcom/brochos/jstream/streamer/ShomerAttempt;->ready:Z
+    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->c:Lcom/brochos/jstream/streamer/n;
+    invoke-virtual {v0, p1}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
+    const-string v0, "JStreamPlayback"
+    const-string v1, "Selected station engine ready"
+    invoke-static {v0, v1}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+    :done
+    return-void
+.end method
+
+.method private shomerStartAttempt(Lcom/brochos/jstream/Station;I)V
+    .locals 4
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerReleaseAttempt()Z
+    move-result v0
+    if-nez v0, :released_before_start
+    const/16 v0, 0x5355
+    const/4 v1, 0x0
+    invoke-virtual {p0, v0, v1}, Lcom/brochos/jstream/streamer/Streamer;->a(II)V
+    return-void
+    :released_before_start
+    if-eqz p1, :done
+    iput p2, p0, Lcom/brochos/jstream/streamer/Streamer;->shomerEngine:I
+    new-instance v0, Lcom/brochos/jstream/streamer/ShomerAttempt;
+    invoke-direct {v0, p0, p1, p2}, Lcom/brochos/jstream/streamer/ShomerAttempt;-><init>(Lcom/brochos/jstream/streamer/Streamer;Lcom/brochos/jstream/Station;I)V
+    iput-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->shomerAttempt:Lcom/brochos/jstream/streamer/ShomerAttempt;
+    :try_start_engine
+    invoke-static {p2, p0, v0}, Lcom/brochos/jstream/streamer/g;->a(ILandroid/content/Context;Lcom/brochos/jstream/streamer/i;)Lcom/brochos/jstream/streamer/h;
+    move-result-object v1
+    iput-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
+    if-eqz v1, :failed
+    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->c:Lcom/brochos/jstream/streamer/n;
+    const-wide/16 v2, 0x61a8
+    invoke-virtual {v1, v0, v2, v3}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->g:Lcom/brochos/jstream/streamer/h;
+    invoke-interface {v1, p1}, Lcom/brochos/jstream/streamer/h;->a(Lcom/brochos/jstream/Station;)V
+    invoke-virtual {p0, v0}, Lcom/brochos/jstream/streamer/Streamer;->shomerCallbackActive(Lcom/brochos/jstream/streamer/ShomerAttempt;)Z
+    move-result v2
+    if-eqz v2, :try_end_engine
+    iget-boolean v2, p0, Lcom/brochos/jstream/streamer/Streamer;->v:Z
+    if-eqz v2, :try_end_engine
+    const v2, 0x3dcccccd
+    invoke-interface {v1, v2, v2}, Lcom/brochos/jstream/streamer/h;->a(FF)V
+    :try_end_engine
+    .catch Ljava/lang/RuntimeException; {:try_start_engine .. :try_end_engine} :catch_engine
+    :done
+    return-void
+    :catch_engine
+    move-exception v1
+    :failed
+    const/4 v1, 0x1
+    const/16 v2, 0x265
+    invoke-virtual {p0, v0, v1, v2}, Lcom/brochos/jstream/streamer/Streamer;->shomerAttemptError(Lcom/brochos/jstream/streamer/ShomerAttempt;II)V
+    return-void
+.end method
+
+.method public shomerAttemptError(Lcom/brochos/jstream/streamer/ShomerAttempt;II)V
+    .locals 4
+    invoke-virtual {p0, p1}, Lcom/brochos/jstream/streamer/Streamer;->shomerCallbackActive(Lcom/brochos/jstream/streamer/ShomerAttempt;)Z
+    move-result v0
+    if-eqz v0, :done
+    # Type1 direct is terminal; a rejection/TLS/unsafe redirect never retries.
+    iget v0, p1, Lcom/brochos/jstream/streamer/ShomerAttempt;->engine:I
+    const/4 v1, 0x1
+    if-eq v0, v1, :terminal
+    const/16 v0, 0x5348
+    if-eq p2, v0, :terminal
+    const/16 v0, 0x534d
+    if-eq p2, v0, :terminal
+    const/16 v0, 0x5354
+    if-eq p2, v0, :terminal
+    const/16 v0, 0x5350
+    if-eq p2, v0, :terminal
+    const/16 v0, 0x5344
+    if-eq p2, v0, :terminal
+    const/16 v0, 0x5353
+    if-eq p2, v0, :terminal
+    const/16 v0, 0x5357
+    if-eq p2, v0, :terminal
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->shomerWifiAllowed()Z
+    move-result v0
+    if-eqz v0, :terminal
+    iget-object v0, p1, Lcom/brochos/jstream/streamer/ShomerAttempt;->station:Lcom/brochos/jstream/Station;
+    invoke-virtual {v0}, Lcom/brochos/jstream/Station;->c()Ljava/lang/String;
+    move-result-object v1
+    invoke-static {v1}, Landroid/net/Uri;->parse(Ljava/lang/String;)Landroid/net/Uri;
+    move-result-object v1
+    invoke-virtual {v1}, Landroid/net/Uri;->getScheme()Ljava/lang/String;
+    move-result-object v2
+    const-string v3, "http"
+    invoke-virtual {v3, v2}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    move-result v3
+    if-nez v3, :allowed
+    const-string v3, "https"
+    invoke-virtual {v3, v2}, Ljava/lang/String;->equalsIgnoreCase(Ljava/lang/String;)Z
+    move-result v3
+    if-eqz v3, :terminal
+    :allowed
+    invoke-virtual {v1}, Landroid/net/Uri;->getUserInfo()Ljava/lang/String;
+    move-result-object v2
+    if-nez v2, :terminal
+    invoke-virtual {v1}, Landroid/net/Uri;->getHost()Ljava/lang/String;
+    move-result-object v1
+    if-eqz v1, :terminal
+    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->f:Lcom/brochos/jstream/e;
+    const v2, 0x7f07002f
+    invoke-virtual {v1, v2}, Lcom/brochos/jstream/e;->c(I)V
+    const/4 v2, 0x0
+    invoke-virtual {v1, v2}, Lcom/brochos/jstream/e;->b(I)V
+    invoke-virtual {v1, v2}, Lcom/brochos/jstream/e;->a(Ljava/lang/String;)V
+    const-string v1, "JStreamPlayback"
+    const-string v2, "Fallback: direct native player for selected station"
+    invoke-static {v1, v2}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
+    const/4 v1, 0x1
+    invoke-direct {p0, v0, v1}, Lcom/brochos/jstream/streamer/Streamer;->shomerStartAttempt(Lcom/brochos/jstream/Station;I)V
+    invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->g()V
+    :done
+    return-void
+    :terminal
+    invoke-virtual {p0, p2, p3}, Lcom/brochos/jstream/streamer/Streamer;->a(II)V
+    return-void
 .end method

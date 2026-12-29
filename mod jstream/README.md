@@ -15,3 +15,12 @@ The output is unsigned. The CI artifact contains only the verified aligned unsig
 - Player footer is a hint-only left Menu, OK Play/Stop, right Stations bar for native physical keys. Station browser provides left Refresh and right Menu; existing visible settings/options are consolidated in the Menu tab, with no top ActionBar.
 - Corrected the legacy ICY transport's Host port, query preservation, read timeout, case-insensitive headers and bounded redirect handling. Updated only Geula.FM and JRoot Radio's packaged seed URLs from the original developer's public directory. Actual station playback remains a device-side test; provider responses were not verified.
 - Acceptance checks exercise synthetic loopback HTTP headers/redirects and 240×320 Android 11 keypad flows at two densities without any real audio fetch or activation.
+
+## 2.1.9 catalog reliability
+
+- Complete original developer directory snapshot, checked 2026-12-29: 37 records, 10 marked active. Existing databases merge newer versions atomically on upgrade; favorites, unknown rows and newer revisions are preserved. Future different catalog URLs are authoritative. Directory refresh uses its verified HTTPS endpoint.
+- Four exact same-station provider-published URL corrections: Kol Chai Music, JEN, JewishMusic Stream and Jewish Radio Network. Geula.FM, JRoot Radio, Radio Kol Bramah (Lakewood WMDI, not the Israeli station), Kol Haneshama, Shira24 and Toker retain the current original JStream directory addresses. The older JRoot playlist's IP differs from the current host so it is not substituted. No guessed provider address.
+- The official Kol Chai Music endpoint returned HTTP 200 AAC headers. Remaining cloud reachability checks on nonstandard ports were inconclusive; actual playback on the Flip 2 remains the user's test. No media was downloaded or played from any provider.
+
+- On default legacy mode, JRoot Radio and Kol Chai Music now start with direct Android native playback (the two reported indefinite Preparing stalls). Other stations keep their original engine and receive one exact-station native fallback only for actual legacy compatibility errors. Explicit HTTP, TLS/security/DNS and non-audio document failures are terminal; per-attempt ownership fences late callbacks and bounds Preparing. Existing manual native preference remains unchanged.
+- Fixed Geula.FM's raw HTML title issue: bounded plain-text only, using the original developer's HTTPS title metadata service. Synthetic loopback playback and document/rejection paths are exercised without external audio.

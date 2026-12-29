@@ -1,0 +1,338 @@
+{
+  "status": 200,
+  "content": {
+    "carls": {
+      "remote": false,
+      "name": "Shlomo Carlebach",
+      "url": "http://s9.voscast.com:8830/",
+      "lv": 3,
+      "key": "carls",
+      "active": false,
+      "kbps": 96
+    },
+    "syrr": {
+      "remote": false,
+      "name": "SyriousRadio",
+      "url": "http://37.187.90.121:3596/",
+      "lv": 5,
+      "key": "syrr",
+      "active": false,
+      "kbps": 128
+    },
+    "shr24": {
+      "remote": false,
+      "name": "Shira24 - Mix",
+      "url": "https://music.shira24.com:5001/10",
+      "lv": 5,
+      "key": "shr24",
+      "active": true,
+      "kbps": 128
+    },
+    "benr": {
+      "remote": false,
+      "name": "Benny's Radio",
+      "url": "http://75.126.73.136:8017/",
+      "lv": 3,
+      "key": "benr",
+      "active": false,
+      "kbps": 128
+    },
+    "jm2": {
+      "remote": false,
+      "name": "JM in the AM",
+      "url": "http://stream0.wfmu.org/jm-32k.mp3",
+      "lv": 8,
+      "key": "jm2",
+      "active": false,
+      "kbps": 32
+    },
+    "chaifm": {
+      "remote": false,
+      "name": "Chai FM",
+      "url": "http://listenlive-c2p1.ndstream.net:8060/",
+      "lv": 3,
+      "key": "chaifm",
+      "active": false,
+      "kbps": 40
+    },
+    "isr1": {
+      "remote": false,
+      "name": "Israel 1",
+      "url": "http://jradio.ilcast.com:8025/",
+      "lv": 3,
+      "key": "isr1",
+      "active": false,
+      "kbps": 64
+    },
+    "carlb": {
+      "remote": false,
+      "name": "Carlebach Radio",
+      "url": "http://92.27.158.229:8000/",
+      "lv": 2,
+      "key": "carlb",
+      "active": false,
+      "kbps": 40
+    },
+    "tkr": {
+      "remote": false,
+      "name": "Toker.FM",
+      "url": "http://live.toker.fm:6060/",
+      "lv": 6,
+      "key": "tkr",
+      "active": true,
+      "kbps": 128
+    },
+    "jbt1": {
+      "remote": false,
+      "name": "JewishBroadcast",
+      "url": "http://jb2.jewishbroadcast.com:8010/",
+      "lv": 5,
+      "key": "jbt1",
+      "active": false,
+      "kbps": 96
+    },
+    "jbt2": {
+      "remote": false,
+      "name": "JewishBroadcast 2",
+      "url": "http://jb2.jewishbroadcast.com:8030/",
+      "lv": 3,
+      "key": "jbt2",
+      "active": false,
+      "kbps": 128
+    },
+    "nyjr": {
+      "remote": false,
+      "name": "Radio Kol Bramah",
+      "url": "http://us2.streamingpulse.com:9016/",
+      "lv": 3,
+      "key": "nyjr",
+      "active": true,
+      "kbps": 128
+    },
+    "yhdus": {
+      "remote": false,
+      "name": "Radio Yahadoot",
+      "url": "http://stream.yahadoot.com:8000/",
+      "lv": 3,
+      "key": "yhdus",
+      "active": false,
+      "kbps": 128
+    },
+    "gula": {
+      "remote": true,
+      "name": "Geula.FM",
+      "url": "http://cast-s2.adpronet.com:8010/",
+      "lv": 15,
+      "key": "gula",
+      "active": true,
+      "kbps": 128
+    },
+    "rkh1": {
+      "remote": false,
+      "name": "Radio Kol Haneshama",
+      "url": "http://209.133.221.250:8020/",
+      "lv": 9,
+      "key": "rkh1",
+      "active": true,
+      "kbps": 96
+    },
+    "zehr": {
+      "remote": false,
+      "name": "Zeh Radio",
+      "url": "http://142.44.160.56:8000/",
+      "lv": 3,
+      "key": "zehr",
+      "active": false,
+      "kbps": 64
+    },
+    "jtr": {
+      "remote": false,
+      "name": "Jewish Talk Radio",
+      "url": "http://198.154.106.103:8473/",
+      "lv": 3,
+      "key": "jtr",
+      "active": false,
+      "kbps": 128
+    },
+    "chz": {
+      "remote": false,
+      "name": "SYNY Radio",
+      "url": "http://167.114.131.90:6100/",
+      "lv": 8,
+      "key": "chz",
+      "active": false,
+      "kbps": 128
+    },
+    "hrp2": {
+      "remote": false,
+      "name": "Hearp - Relax",
+      "url": "http://stream.zeno.fm/gbdufty6fd0uv",
+      "lv": 2,
+      "key": "hrp2",
+      "active": false,
+      "kbps": 128
+    },
+    "hrp1": {
+      "remote": false,
+      "name": "Hearp - Upbeat",
+      "url": "http://stream.zeno.fm/e2zrrcuyx7zuv",
+      "lv": 4,
+      "key": "hrp1",
+      "active": false,
+      "kbps": 128
+    },
+    "d2461": {
+      "remote": false,
+      "name": "Dance 246",
+      "url": "https://s4.radio.co/sde4a5043a/listen",
+      "lv": 4,
+      "key": "d2461",
+      "active": false,
+      "kbps": 128
+    },
+    "d2462": {
+      "remote": false,
+      "name": "Relax 246",
+      "url": "https://streamer.radio.co/s46d57cd53/listen",
+      "lv": 3,
+      "key": "d2462",
+      "active": false,
+      "kbps": 128
+    },
+    "jen1": {
+      "remote": false,
+      "name": "Jewish Entertainment Network",
+      "url": "http://janus.shoutca.st:8869/",
+      "lv": 4,
+      "key": "jen1",
+      "active": true,
+      "kbps": 96
+    },
+    "jms": {
+      "remote": true,
+      "name": "JewishMusic Stream",
+      "url": "http://stream.jewishmusicstream.com:8000/",
+      "lv": 7,
+      "key": "jms",
+      "active": true,
+      "kbps": 128
+    },
+    "yid2": {
+      "remote": false,
+      "name": "YidLive.com",
+      "url": "http://174.122.4.42:8030/",
+      "lv": 3,
+      "key": "yid2",
+      "active": false,
+      "kbps": 128
+    },
+    "yid1": {
+      "remote": false,
+      "name": "YidLive.com",
+      "url": "http://173.193.205.96:9016/",
+      "lv": 3,
+      "key": "yid1",
+      "active": false,
+      "kbps": 128
+    },
+    "jm1": {
+      "remote": false,
+      "name": "JM in the AM",
+      "url": "http://stream0.wfmu.org/jm-128k.mp3",
+      "lv": 4,
+      "key": "jm1",
+      "active": false,
+      "kbps": 128
+    },
+    "rkhmusic": {
+      "remote": false,
+      "name": "Radio Kol Chai (Music)",
+      "url": "http://media.93fm.co.il/livemusic",
+      "lv": 6,
+      "key": "rkhmusic",
+      "active": true,
+      "kbps": 128
+    },
+    "ywr": {
+      "remote": false,
+      "name": "Yeshiva World Radio",
+      "url": "http://50.7.129.122:8357/stream",
+      "lv": 12,
+      "key": "ywr",
+      "active": false,
+      "kbps": 64
+    },
+    "jms2": {
+      "remote": false,
+      "name": "Jewish Radio Network",
+      "url": "http://stream2.jewishmusicstream.com:8000/",
+      "lv": 3,
+      "key": "jms2",
+      "active": true,
+      "kbps": 128
+    },
+    "arutz7": {
+      "remote": false,
+      "name": "Arutz Sheva",
+      "url": "http://msmedia.a7.org:8000/",
+      "lv": 4,
+      "key": "arutz7",
+      "active": false,
+      "kbps": 64
+    },
+    "radv1": {
+      "remote": false,
+      "name": "Radio V",
+      "url": "http://radiov.adpro.me:8012/",
+      "lv": 7,
+      "key": "radv1",
+      "active": false,
+      "kbps": 128
+    },
+    "tkrl": {
+      "remote": false,
+      "name": "Toker.FM",
+      "url": "http://live.toker.fm:6062/",
+      "lv": 3,
+      "key": "tkrl",
+      "active": false,
+      "kbps": 40
+    },
+    "tline": {
+      "remote": false,
+      "name": "Talkline Communications",
+      "url": "http://www.talklinecommunications.com:8000/",
+      "lv": 3,
+      "key": "tline",
+      "active": false,
+      "kbps": 24
+    },
+    "tlc": {
+      "remote": false,
+      "name": "Talkline Communications",
+      "url": "http://www.talklinecommunications.com:8000/stream1",
+      "lv": 1,
+      "key": "tlc",
+      "active": false,
+      "kbps": 0
+    },
+    "hdb": {
+      "remote": false,
+      "name": "JRoot Radio",
+      "url": "http://jrootradio.kosherstreams.com:8001/live",
+      "lv": 10,
+      "key": "hdb",
+      "active": true,
+      "kbps": 96
+    },
+    "jhits": {
+      "remote": false,
+      "name": "#1 Jewish Hits",
+      "url": "http://s3.voscast.com:7246/",
+      "lv": 4,
+      "key": "jhits",
+      "active": false,
+      "kbps": 128
+    }
+  }
+}

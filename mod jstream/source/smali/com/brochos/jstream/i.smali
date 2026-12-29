@@ -71,7 +71,7 @@
     :try_start_0
     new-instance v0, Lorg/apache/http/client/methods/HttpGet;
 
-    const-string v2, "http://jstream.brochos.com/alla"
+    const-string v2, "https://jstream.brochos.com/alla"
 
     invoke-direct {v0, v2}, Lorg/apache/http/client/methods/HttpGet;-><init>(Ljava/lang/String;)V
 

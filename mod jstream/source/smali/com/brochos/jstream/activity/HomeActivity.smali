@@ -393,6 +393,10 @@
 
     .prologue
     .line 535
+    if-eqz p1, :shomer_metadata_preserve_null
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerMetadata;->clean(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object p1
+    :shomer_metadata_preserve_null
     iput-object p1, p0, Lcom/brochos/jstream/activity/HomeActivity;->l:Ljava/lang/String;
 
     .line 536

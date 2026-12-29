@@ -57,7 +57,7 @@
     :try_start_0
     new-instance v0, Lorg/apache/http/client/methods/HttpGet;
 
-    const-string v2, "http://jstream.brochos.com/qall"
+    const-string v2, "https://jstream.brochos.com/qall"
 
     invoke-direct {v0, v2}, Lorg/apache/http/client/methods/HttpGet;-><init>(Ljava/lang/String;)V
 
@@ -84,7 +84,8 @@
 
     move-result-object v0
 
-    invoke-static {v0}, Lorg/apache/http/util/EntityUtils;->toString(Lorg/apache/http/HttpEntity;)Ljava/lang/String;
+    const v1, 0x20000
+    invoke-static {v0, v1}, Lcom/brochos/jstream/ShomerMetadata;->readSmall(Lorg/apache/http/HttpEntity;I)Ljava/lang/String;
     :try_end_0
     .catch Ljava/io/IOException; {:try_start_0 .. :try_end_0} :catch_2
 
@@ -134,6 +135,8 @@
 
     invoke-virtual {v3, v5}, Lorg/json/JSONObject;->getString(Ljava/lang/String;)Ljava/lang/String;
 
+    move-result-object v3
+    invoke-static {v3}, Lcom/brochos/jstream/ShomerMetadata;->clean(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v3
 
     invoke-virtual {v4, v1, v3}, Ljava/util/concurrent/ConcurrentHashMap;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;

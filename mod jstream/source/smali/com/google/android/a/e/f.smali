@@ -1352,6 +1352,9 @@
 
     move-result-object v5
 
+    invoke-static {v5}, Lcom/brochos/jstream/streamer/ShomerFailure;->isDocumentMime(Ljava/lang/String;)Z
+    move-result v6
+    if-nez v6, :shomer_document
     .line 215
     iget-object v6, p0, Lcom/google/android/a/e/f;->h:Lcom/google/android/a/f/l;
 
@@ -1365,6 +1368,7 @@
 
     if-nez v6, :cond_2
 
+    :shomer_document
     .line 216
     invoke-direct {p0}, Lcom/google/android/a/e/f;->d()V
 
