@@ -32,22 +32,35 @@ edit(app/'i.smali','"http://jstream.brochos.com/alla"','"https://jstream.brochos
 # No schema or favorite changes; future rows with greater version are never reverted.
 edit(app/'b.smali','''    const/4 v2, 0x1
 
-    invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>''','''    const/4 v2, 0x2
+    invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>''','''    const/4 v2, 0x3
 
     invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>''')
 edit(app/'b.smali','''    .line 119
     return-void
 .end method''','''    .line 119
     const/4 v0, 0x2
-    if-ge p2, v0, :done
+    if-ge p2, v0, :restore_gate
     if-lt p3, v0, :done
     invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V
+    :restore_gate
+    const/4 v0, 0x3
+    if-ge p2, v0, :done
+    if-lt p3, v0, :done
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V
     :done
     return-void
 .end method''')
 edit(app/'b.smali','''.method public onUpgrade(Landroid/database/sqlite/SQLiteDatabase;II)V
     .locals 0''','''.method public onUpgrade(Landroid/database/sqlite/SQLiteDatabase;II)V
     .locals 1''')
+# Fresh installs seed only active vendor records, then add the independently
+# confirmed revival exactly once. Upgrade restores only when crossing v3.
+edit(app/'b.smali','''    .line 103
+    :cond_1
+    const-string v0, "create index nameidx on stations( name )"''','''    .line 103
+    :cond_1
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V
+    const-string v0, "create index nameidx on stations( name )"''')
 edit(app/'Station.smali','''.method public c()Ljava/lang/String;
     .locals 1
 
@@ -83,6 +96,27 @@ sm=['.class public final Lcom/brochos/jstream/ShomerCatalog;','.super Ljava/lang
 for stmt in statements:
  sm += ['    const-string v0, '+json.dumps(stmt,ensure_ascii=True),
         '    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V']
+sm += ['    return-void','.end method','','.method public static restore(Landroid/database/sqlite/SQLiteDatabase;)V','    .locals 1']
+# Published current Talkline and NSN public sources, independently of inactive
+# vendor entries. Reuse canonical IDs (not tline/jm2, duplicate legacy rates).
+# Keep vendor lv rather than inventing a local high lv; normal sync accepts
+# higher provider updates/retirements. A missing row is restored only at v3
+# creation or migration, never on each refresh. Unknown bitrate remains zero.
+revivals={
+ 'tlc':'https://s3.radio.co/s99394000b/listen',
+ 'jm1':'https://nsn.streamguys1.com/nsnstream',
+}
+for key,new_url in sorted(revivals.items()):
+ v=rows[key]; assert not v['active']
+ k,name,url,old_url=map(sql,(key,v['name'],new_url,v['url']))
+ kbps,lv=v['kbps'],v['lv']
+ condition=f"_id={k} AND (lv IS NULL OR lv<{lv} OR (lv={lv} AND url={old_url}))"
+ for stmt in (
+  f"INSERT OR IGNORE INTO stations(_id,name,url,kbps,lv) VALUES({k},{name},{url},{kbps},{lv})",
+  f"UPDATE stations SET name={name},url={url},kbps={kbps},lv={lv} WHERE {condition}",
+ ):
+  sm += ['    const-string v0, '+json.dumps(stmt,ensure_ascii=True),
+         '    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V']
 sm += ['    return-void','.end method','','.method public static resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;','    .locals 2']
 # Exact public publisher station sources, not guesses or generic player URL input.
 # A changed future upstream URL is authoritative; only old/current known stale strings match.
@@ -104,4 +138,4 @@ for idx,(key,(old_urls,new)) in enumerate(overrides.items()):
  sm += [f'    goto :next_{idx}',f'    :replace_{idx}','    const-string p1, '+json.dumps(new),'    return-object p1',f'    :next_{idx}']
 sm += ['    return-object p1','.end method','']
 (root/app/'ShomerCatalog.smali').write_text('\n'.join(sm))
-print('PASS: complete pinned vendor catalog (37 records, 10 active), HTTPS directory, version-aware favorite-preserving migration, five exact publisher URL resolutions.')
+print('PASS: complete pinned vendor catalog (37 records, 10 active), HTTPS directory, version-aware favorite-preserving migration, five exact publisher URL resolutions; two confirmed unique Talkline and JM revivals.')

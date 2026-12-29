@@ -33,7 +33,7 @@ for directory in [a/'smali',a/'res']:
 signature=m1.find('permission')
 assert signature.get(A+'name')=='com.shomer.jstream.PRIVATE_PLAYBACK' and signature.get(A+'protectionLevel')=='signature'
 badging=subprocess.check_output([str(bt/'aapt'),'dump','badging',str(apk)],text=True)
-assert "package: name='com.shomer.jstream' versionCode='41' versionName='2.1.10'" in badging
+assert "package: name='com.shomer.jstream' versionCode='42' versionName='2.1.11'" in badging
 assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
 assert "launchable-activity: name='com.brochos.jstream.activity.HomeActivity'" in badging
 assert "uses-permission: name='com.android.vending.BILLING'" not in badging
@@ -47,7 +47,13 @@ seed=json.loads((Path(__file__).with_name('catalog-20261229.json')).read_text())
 assert seed==json.loads((b/'res/raw/stations.json').read_text())
 assert len(seed['content'])==37 and sum(v['active'] is True for v in seed['content'].values())==10
 db=read(b/'smali/com/brochos/jstream/b.smali')
-assert 'const/4 v2, 0x2' in db and 'ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V' in db
+assert 'const/4 v2, 0x3' in db and 'ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V' in db
+assert db.count('ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V')==2
+assert ':restore_gate\n    const/4 v0, 0x3\n    if-ge p2, v0, :done\n    if-lt p3, v0, :done' in db
+cat=read(b/'smali/com/brochos/jstream/ShomerCatalog.smali')
+assert "VALUES('tlc','Talkline Communications','https://s3.radio.co/s99394000b/listen',0,1)" in cat
+assert "VALUES('jm1','JM in the AM','https://nsn.streamguys1.com/nsnstream',128,4)" in cat
+assert "VALUES('tline'" not in cat and "VALUES('jm2'" not in cat
 assert 'ShomerCatalog;->resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;' in read(b/'smali/com/brochos/jstream/Station.smali')
 assert 'https://jstream.brochos.com/alla' in read(b/'smali/com/brochos/jstream/i.smali')
 print('PASS: all 37 exact vendor catalog entries, version-aware existing DB migration and five publisher-specific URL resolutions; analytics and media-browser whitelist unchanged.')

@@ -46,7 +46,7 @@ public final class CatalogSmoke {
             sql(db,"INSERT INTO stations VALUES('chaifm','Old Chai FM','http://127.0.0.1:9/retired',40,2)");
             sql(db,"INSERT INTO stations VALUES('jms','Newer revision','http://127.0.0.1:9/future',128,999)");
             sql(db,"INSERT INTO stations VALUES('unknown-future-key','Other row','http://127.0.0.1:9/unknown',32,0)");
-            sql(db,"INSERT INTO favs VALUES(1,'chaifm'),(2,'gula'),(3,'unknown-future-key')");
+            sql(db,"INSERT INTO favs VALUES(1,'chaifm'),(2,'gula'),(3,'unknown-future-key'),(4,'tlc'),(5,'tline'),(6,'jm1'),(7,'jm2')");
             String prior=value(db,"SELECT group_concat(_id||':'||station,'|') FROM (SELECT * FROM favs ORDER BY _id)");
             Method merge=Class.forName("com.brochos.jstream.ShomerCatalog").getMethod("merge",dbClass);
             for (int i=0;i<2;i++) {
@@ -59,6 +59,24 @@ public final class CatalogSmoke {
                 ensure(prior.equals(value(db,"SELECT group_concat(_id||':'||station,'|') FROM (SELECT * FROM favs ORDER BY _id)")),"favorites changed");
                 ensure("6".equals(value(db,"SELECT lv FROM stations WHERE _id='rkhmusic'")),"current catalog inserted");
             }
+            Method restore=merge.getDeclaringClass().getMethod("restore",dbClass);
+            for (int i=0;i<2;i++) {
+                restore.invoke(null,db);
+                ensure("13".equals(value(db,"SELECT COUNT(*) FROM stations")),"two unique local revivals");
+                ensure("Talkline Communications|https://s3.radio.co/s99394000b/listen|0|1".equals(value(db,"SELECT name||'|'||url||'|'||kbps||'|'||lv FROM stations WHERE _id='tlc'")),"Talkline exact canonical station and provider revision");
+                ensure("JM in the AM|https://nsn.streamguys1.com/nsnstream|128|4".equals(value(db,"SELECT name||'|'||url||'|'||kbps||'|'||lv FROM stations WHERE _id='jm1'")),"JM exact canonical station and provider revision");
+                ensure("0".equals(value(db,"SELECT COUNT(*) FROM stations WHERE _id IN ('tline','jm2')")),"duplicates remain retired");
+                ensure(prior.equals(value(db,"SELECT group_concat(_id||':'||station,'|') FROM (SELECT * FROM favs ORDER BY _id)")),"revival preserves all favorites");
+            }
+            sql(db,"UPDATE stations SET url='http://127.0.0.1:9/future' WHERE _id IN ('tlc','jm1')");
+            restore.invoke(null,db);
+            ensure("http://127.0.0.1:9/future".equals(value(db,"SELECT url FROM stations WHERE _id='tlc'")),"different same-revision URL preserved");
+            ensure("http://127.0.0.1:9/future".equals(value(db,"SELECT url FROM stations WHERE _id='jm1'")),"JM different same-revision URL preserved");
+            sql(db,"UPDATE stations SET lv=999,name='Future Talkline',url='http://127.0.0.1:9/future2' WHERE _id='tlc'");
+            sql(db,"UPDATE stations SET lv=999,name='Future JM',url='http://127.0.0.1:9/future3' WHERE _id='jm1'");
+            restore.invoke(null,db);
+            ensure("Future Talkline|http://127.0.0.1:9/future2|999".equals(value(db,"SELECT name||'|'||url||'|'||lv FROM stations WHERE _id='tlc'")),"higher provider record preserved");
+            ensure("Future JM|http://127.0.0.1:9/future3|999".equals(value(db,"SELECT name||'|'||url||'|'||lv FROM stations WHERE _id='jm1'")),"JM higher provider record preserved");
         } finally { close.invoke(db); }
         ensure("https://live.kcm.fm/livemusic".equals(stationUrl("rkhmusic","http://media.93fm.co.il/livemusic")),"KCM exact publisher");
         ensure("https://live.kcm.fm/livemusic".equals(stationUrl("rkhmusic","http://jradio.ilcast.com:8000/livemusic")),"KCM original stale address");
@@ -89,5 +107,6 @@ public final class CatalogSmoke {
         ensure("".equals(readSmall.invoke(null,large,4096)),"oversized metadata rejected");
         System.out.println("PASS: actual APK ignores raw or encoded HTML and preserves bounded plain-text song metadata.");
         System.out.println("PASS: actual APK catalog migration updates all current records, preserves favorites and future revisions; five exact provider URLs, future URLs unchanged.");
+        System.out.println("PASS: actual APK restores exact Talkline and JM canonical records, keeps duplicate rates retired and preserves favorites and later provider revisions.");
     }
 }

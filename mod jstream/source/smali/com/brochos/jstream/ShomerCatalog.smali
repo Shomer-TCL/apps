@@ -100,6 +100,19 @@
     return-void
 .end method
 
+.method public static restore(Landroid/database/sqlite/SQLiteDatabase;)V
+    .locals 1
+    const-string v0, "INSERT OR IGNORE INTO stations(_id,name,url,kbps,lv) VALUES('jm1','JM in the AM','https://nsn.streamguys1.com/nsnstream',128,4)"
+    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
+    const-string v0, "UPDATE stations SET name='JM in the AM',url='https://nsn.streamguys1.com/nsnstream',kbps=128,lv=4 WHERE _id='jm1' AND (lv IS NULL OR lv<4 OR (lv=4 AND url='http://stream0.wfmu.org/jm-128k.mp3'))"
+    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
+    const-string v0, "INSERT OR IGNORE INTO stations(_id,name,url,kbps,lv) VALUES('tlc','Talkline Communications','https://s3.radio.co/s99394000b/listen',0,1)"
+    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
+    const-string v0, "UPDATE stations SET name='Talkline Communications',url='https://s3.radio.co/s99394000b/listen',kbps=0,lv=1 WHERE _id='tlc' AND (lv IS NULL OR lv<1 OR (lv=1 AND url='http://www.talklinecommunications.com:8000/stream1'))"
+    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
+    return-void
+.end method
+
 .method public static resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
     .locals 2
     const-string v0, "rkhmusic"

@@ -17,7 +17,7 @@
 
     const/4 v1, 0x0
 
-    const/4 v2, 0x2
+    const/4 v2, 0x3
 
     invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>(Landroid/content/Context;Ljava/lang/String;Landroid/database/sqlite/SQLiteDatabase$CursorFactory;I)V
 
@@ -250,6 +250,7 @@
 
     .line 103
     :cond_1
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V
     const-string v0, "create index nameidx on stations( name )"
 
     .line 104
@@ -311,9 +312,14 @@
     .prologue
     .line 119
     const/4 v0, 0x2
-    if-ge p2, v0, :done
+    if-ge p2, v0, :restore_gate
     if-lt p3, v0, :done
     invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V
+    :restore_gate
+    const/4 v0, 0x3
+    if-ge p2, v0, :done
+    if-lt p3, v0, :done
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V
     :done
     return-void
 .end method

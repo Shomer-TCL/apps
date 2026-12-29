@@ -30,3 +30,9 @@ The output is unsigned. The CI artifact contains only the verified aligned unsig
 - Station lookup uses a separate bounded attempt, independent of the catalog/metadata serial queue. Missing or unreadable station records terminate with a clear error; a 10-second lookup deadline and existing 25-second player deadline are distinct. Stale callbacks cannot take over a newer selection.
 - Toker FM exact active station now uses the broadcaster-published HTTPS audio endpoint, confirmed by its public configuration and response headers. A future different vendor URL is left intact. The vendor still marks 10 of 37 records active; retired entries are not silently reactivated.
 - Native synthetic tests exercise stall timeout and the case where a selected cached station disappears from the database. Live station playback and physical Flip 2 behavior remain unverified.
+
+## 2.1.11 retired station recovery
+
+- Restore canonical Talkline Communications and JM in the AM with broadcaster-published HTTPS endpoints confirmed by audio response headers. Preserve the original IDs and favorites; leave duplicate inactive streams retired.
+- The database v3 migration restores the exact row once and respects future provider revisions and replacement URLs. Existing catalog state is not reset. The 37 vendor records still contain 10 marked active; Talkline and JM in the AM are two supplemental stations.
+- Independent alternate-network HEAD audit: all 47 documented endpoints tested, 12 endpoints returned 200 audio headers. A subsequent official NSN HTTPS header-only check also returned 200 audio/mpeg. Geula returned 401; JRoot timed out. These are transport observations, not live audio or physical device playback proof. No external audio was requested or played.
