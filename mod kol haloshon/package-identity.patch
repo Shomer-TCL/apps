@@ -1,0 +1,44 @@
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -2 +2 @@
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:compileSdkVersion="28" android:compileSdkVersionCodename="9" android:installLocation="auto" package="com.android.cts.khl.kiosk" platformBuildVersionCode="29" platformBuildVersionName="10">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:compileSdkVersion="28" android:compileSdkVersionCodename="9" android:installLocation="auto" package="com.shomer.kolh" platformBuildVersionCode="29" platformBuildVersionName="10">
+--- a/smali/com/khl/kiosk/MyApp.smali
++++ b/smali/com/khl/kiosk/MyApp.smali
+@@ -228 +228 @@
+-    const-string v1, "/data/data/com.khl.kiosk/databases/"
++    const-string v1, "/data/data/com.shomer.kolh/databases/"
+@@ -885 +885 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/"
++    const-string v3, "/data/data/com.shomer.kolh/databases/"
+@@ -895 +895 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/kiosk.log"
++    const-string v3, "/data/data/com.shomer.kolh/databases/kiosk.log"
+@@ -1048 +1048 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/bookmarks.xml"
++    const-string v3, "/data/data/com.shomer.kolh/databases/bookmarks.xml"
+@@ -1151 +1151 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/recent_files.xml"
++    const-string v3, "/data/data/com.shomer.kolh/databases/recent_files.xml"
+@@ -1254 +1254 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/"
++    const-string v3, "/data/data/com.shomer.kolh/databases/"
+@@ -1264 +1264 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/bookmarks.xml"
++    const-string v3, "/data/data/com.shomer.kolh/databases/bookmarks.xml"
+@@ -1467 +1467 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/"
++    const-string v3, "/data/data/com.shomer.kolh/databases/"
+@@ -1477 +1477 @@
+-    const-string v3, "/data/data/com.khl.kiosk/databases/recent_files.xml"
++    const-string v3, "/data/data/com.shomer.kolh/databases/recent_files.xml"
+--- a/smali/com/khl/kiosk/DataBaseHelper.smali
++++ b/smali/com/khl/kiosk/DataBaseHelper.smali
+@@ -11 +11 @@
+-.field public static DB_PATH:Ljava/lang/String; = "/data/data/com.khl.kiosk/databases/"
++.field public static DB_PATH:Ljava/lang/String; = "/data/data/com.shomer.kolh/databases/"
+--- a/smali/com/khl/kiosk/BuildConfig.smali
++++ b/smali/com/khl/kiosk/BuildConfig.smali
+@@ -7 +7 @@
+-.field public static final APPLICATION_ID:Ljava/lang/String; = "com.khl.kiosk"
++.field public static final APPLICATION_ID:Ljava/lang/String; = "com.shomer.kolh"
