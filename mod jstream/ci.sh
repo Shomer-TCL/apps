@@ -143,7 +143,7 @@ for density in 120 160; do
  "$ADB" shell pm clear com.shomer.jstream
  "$ADB" shell wm density "$density"
  fence
- # Seed the app's exact version-1 SQLite schema with only synthetic, closed
+ # Seed the app's exact version-2 SQLite schema with only synthetic, closed
  # loopback destinations. Do not rely on a vendor station catalog at runtime.
  python3 "$src/fixture-db.py" create "$base/synthetic-$density.db"
  "$ADB" push "$base/synthetic-$density.db" /data/local/tmp/jstream-synthetic.db
@@ -156,10 +156,13 @@ for density in 120 160; do
  "$ADB" shell am force-stop com.shomer.jstream
  "$ADB" pull /data/user/0/com.shomer.jstream/databases/stations.db "$base/after-$density.db"
  python3 "$src/fixture-db.py" verify "$base/after-$density.db"
+ if [[ "$density" == 120 ]]; then
+   fence
+   python3 "$src/playback-test.py" "$bt" "$base"
+   fence
+ fi
 done
 echo 'PASS: two offline Android 11 keypad layouts, native softkeys and synthetic-only station selections; no actual station activation.'
-fence
-python3 "$src/playback-test.py"
 fence
 
 # This gate executes only after both UI runs, fixture checks, and fences succeed.

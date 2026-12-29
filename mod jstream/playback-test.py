@@ -1,10 +1,7 @@
 """Native Android 11 exact-station fallback test. Only local synthetic PCM silence."""
-import io, os, re, sqlite3, subprocess, tempfile, threading, time, wave
-from collections import Counter
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os, re, sqlite3, subprocess, tempfile, time, sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from urllib.parse import urlsplit
 ADB=[os.environ.get('ADB','adb'),'-s',os.environ.get('ANDROID_SERIAL','emulator-5560')]
 PKG='com.shomer.jstream'
 def adb(*args,timeout=30):
@@ -82,77 +79,26 @@ def pref_native():
     v=ET.fromstring(p).find("./boolean[@name='useNative']")
     return None if v is None else v.get('value')
 
-# Generated zero-valued PCM frames only; never downloaded or musical audio.
-out=io.BytesIO()
-with wave.open(out,'wb') as w:
-    w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000)
-    w.writeframes(b'\x00'*(16000*90*2))
-SILENCE=out.getvalue()
-counts=Counter();lock=threading.Lock();slow_release=threading.Event()
-class Handler(BaseHTTPRequestHandler):
-    protocol_version='HTTP/1.0'
-    def log_message(self,*args):pass
-    def do_HEAD(self):self.serve(False)
-    def do_GET(self):self.serve(True)
-    def serve(self,body):
-        path=urlsplit(self.path).path
-        if path=='/probe':
-            self.send_response(200);self.send_header('Content-Length','0');self.end_headers();return
-        legacy=self.headers.get('User-Agent')=='JStream'
-        route={'/slow/':'slow','/fallback/':'fallback','/rejected/':'rejected','/first-hdb/':'direct-hdb','/first-rkhmusic/':'direct-rkhmusic','/document/':'document'}.get(path)
-        if not route:
-            with lock:counts['unexpected']+=1
-            self.send_response(404);self.send_header('Content-Length','0');self.end_headers();return
-        with lock:counts[(route,'legacy' if legacy else 'native')]+=1
-        if route=='rejected':
-            self.send_response(403);self.send_header('Content-Length','0');self.end_headers();return
-        if route=='document':
-            # Synthetic HTML challenge-shaped response only; no browser, remote
-            # document, actual media or content is accessed.
-            data=b'<!doctype html><html><body>Non-audio test document</body></html>'
-            self.send_response(200);self.send_header('Content-Type','text/html; charset=UTF-8')
-            self.send_header('Content-Length',str(len(data)));self.end_headers()
-            if body:
-                try:self.wfile.write(data)
-                except (BrokenPipeError,ConnectionResetError):pass
-            return
-        if route=='slow':
-            self.send_response(200);self.send_header('Content-Type','audio/mpeg')
-            self.end_headers()
-            slow_release.wait(15)
-            if body:
-                try:self.wfile.write(b'\x00'*65536)
-                except (BrokenPipeError,ConnectionResetError):pass
-            return
-        # HTTP 200 with invalid bytes causes a legacy extractor failure, not
-        # an auth or access rejection. The exact same endpoint returns generated
-        # silent PCM WAV to Android's direct native transport.
-        data=b'\x00'*65536 if legacy and route=='fallback' else SILENCE
-        content='audio/mpeg' if legacy and route=='fallback' else 'audio/wav'
-        start,end=0,len(data)-1
-        r=self.headers.get('Range')
-        if r:
-            m=re.fullmatch(r'bytes=(\d+)-(\d*)',r)
-            if not m or int(m.group(1))>=len(data):
-                self.send_response(416);self.send_header('Content-Range',f'bytes */{len(data)}');self.send_header('Content-Length','0');self.end_headers();return
-            start=int(m.group(1));end=min(int(m.group(2)) if m.group(2) else len(data)-1,len(data)-1)
-            self.send_response(206);self.send_header('Content-Range',f'bytes {start}-{end}/{len(data)}')
-        else:self.send_response(200)
-        self.send_header('Content-Type',content);self.send_header('Content-Length',str(end-start+1))
-        self.send_header('Accept-Ranges','bytes');self.end_headers()
-        if body:
-            try:self.wfile.write(data[start:end+1])
-            except (BrokenPipeError,ConnectionResetError):pass
-
+# Guest-only local synthetic server (compiled separately, never APK payload).
+STATE='/data/local/tmp/shomer-playback-test'
+def counters():
+    data=adb('shell','cat',STATE+'/counts')
+    result={}
+    for line in data.splitlines():
+        k,sep,v=line.partition('=')
+        assert sep and re.fullmatch(r'[a-z.-]+',k) and v.isdigit(),line
+        result[k]=int(v)
+    return result
 def request_seen(route,mode,timeout=20):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
-        with lock:
-            if counts[(route,mode)]:return
+        if count(route,mode):return
         time.sleep(.25)
     raise AssertionError(f'expected {route} {mode} fixture request absent')
 def count(route,mode):
-    with lock:return counts[(route,mode)]
+    return counters().get(route+'.'+mode,0)
+def release_slow():
+    adb('shell','touch',STATE+'/release-slow')
 
 def seed(rows,path):
     with sqlite3.connect(path) as db:
@@ -167,37 +113,35 @@ def verify_db(rows,path):
     with sqlite3.connect(f'file:{path}?mode=ro',uri=True) as db:
         assert db.execute('PRAGMA user_version').fetchone()==(2,)
         assert db.execute('SELECT _id,name,url,kbps,lv FROM stations ORDER BY _id').fetchall()==sorted(rows)
-def loopback_probe(port):
-    try:
-        out=adb('shell',f"printf 'GET /probe HTTP/1.0\\r\\n\\r\\n' | nc -w 3 127.0.0.1 {port}",timeout=8)
-        return '200 OK' in out
-    except subprocess.SubprocessError:return False
-server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
-server.daemon_threads=True
-port=server.server_port
-threading.Thread(target=server.serve_forever,daemon=True).start()
-network_changed=False
+assert len(sys.argv)==3, 'usage: playback-test.py BUILD_TOOLS WORK'
+bt,work=map(Path,sys.argv[1:])
+src=Path(__file__).resolve().parent
+classes=work/'playback-smoke-classes'
+classes.mkdir(parents=True,exist_ok=True)
+jar=work/'playback-smoke-classes.jar'
+dex=work/'playback-smoke.zip'
+subprocess.run(['javac','--release','8','-d',str(classes),str(src/'PlaybackSmokeServer.java')],check=True)
+subprocess.run(['jar','cf',str(jar),'-C',str(classes),'.'],check=True)
+subprocess.run([str(bt/'d8'),'--min-api','21','--output',str(dex),str(jar)],check=True)
+server=None
 try:
-    fence();adb('shell','am','force-stop',PKG);adb('reverse',f'tcp:{port}',f'tcp:{port}')
+    fence();adb('shell','am','force-stop',PKG)
+    adb('shell','mkdir -p '+STATE+'; rm -f '+STATE+'/ready '+STATE+'/counts '+STATE+'/stop '+STATE+'/stopped '+STATE+'/release-slow '+STATE+'/pid')
+    adb('push',str(dex),STATE+'/server.zip')
+    server=subprocess.Popen(ADB+['shell',f'echo $$ > {STATE}/pid; CLASSPATH={STATE}/server.zip exec app_process /system/bin com.shomer.test.PlaybackSmokeServer {STATE}'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    end=time.monotonic()+20
+    port=None
+    while time.monotonic()<end:
+        if server.poll() is not None:raise AssertionError('guest fixture failed: '+server.communicate()[0])
+        ready=adb('shell',f'cat {STATE}/ready 2>/dev/null || true').strip()
+        if ready.isdigit():
+            port=int(ready)
+            assert 0<port<65536
+            break
+        time.sleep(.25)
+    assert port is not None,'guest fixture failed to bind local loopback'
     fence()
-    # Actual playback start has no generic NetworkInfo gate (only wifi-only
-    # preference). Usually adb reverse loopback works even in airplane mode.
-    # If native nc is available, explicitly verify local reachability first.
-    if adb('shell','command -v nc || true').strip():
-        if not loopback_probe(port):
-            fence();network_changed=True
-            adb('shell','cmd connectivity airplane-mode disable; svc data disable; svc wifi enable')
-            fence()
-            end=time.monotonic()+20
-            connected=False
-            while time.monotonic()<end:
-                state=adb('shell','dumpsys','connectivity',timeout=10)
-                connected=bool(re.search(r'(?mi)^.*(?:Active default network|mActiveDefaultNetwork)[:=\s]+\d+',state) or re.search(r'(?i)NetworkAgentInfo[^\n]*CONNECTED',state))
-                if connected and loopback_probe(port):break
-                time.sleep(1)
-            assert connected and loopback_probe(port),'isolated guest network indication/loopback unavailable'
-            fence()
-        print('PASS: synthetic guest loopback reachability; external egress denied.',flush=True)
+    print('PASS: guest-local synthetic server bound loopback with external egress denied.',flush=True)
     with tempfile.TemporaryDirectory() as td:
         dbpath=Path(td)/'stations.db'
         rows=[('fixture-a','Synthetic A Slow',f'http://127.0.0.1:{port}/slow/',128,0),
@@ -212,7 +156,7 @@ try:
         choose('Synthetic A Slow',0);request_seen('slow','legacy')
         wait(lambda n:status('Preparing')(n) or status('Buffering')(n),'legacy engine preparing before explicit Stop')
         key('KEYCODE_DPAD_CENTER');wait(status('Stopped'),'explicit Stop cancels preparing attempt')
-        slow_release.set()
+        release_slow()
         canceled_at=time.monotonic()
         choose('Synthetic B Fallback',1);request_seen('fallback','legacy')
         request_seen('fallback','native',timeout=60)
@@ -231,7 +175,7 @@ try:
         assert count('rejected','native')==0
         assert count_log('Fallback: direct native player for selected station')==fallback_baseline+1
         assert pref_native()==before,'global streaming preference changed'
-        assert counts['unexpected']==0,'selected station path unexpectedly modified'
+        assert counters().get('unexpected',0)==0,'selected station path unexpectedly modified'
         fence()
         verify_db(rows,Path(td)/'after.db')
         print('PASS: actual Android native silent playback, exactly one fallback, old attempt cancellation, Stop, unchanged preferences and no 403 retry.',flush=True)
@@ -260,17 +204,24 @@ try:
         assert count('document','native')==0,'nonmedia document must never lead to native fallback'
         assert count_log('Fallback: direct native player for selected station')==fallback_baseline+1
         assert pref_native()==before,'global streaming preference changed'
-        assert counts['unexpected']==0,'selected station path unexpectedly modified'
+        assert counters().get('unexpected',0)==0,'selected station path unexpectedly modified'
         verify_db(direct_rows,Path(td)/'after-direct.db')
         print('PASS: exact hdb/rkhmusic native-first silent playback, no legacy request, HTTP 200 HTML rejection without fallback.',flush=True)
 finally:
-    slow_release.set()
     try:adb('shell','am','force-stop',PKG)
     finally:
-        try:adb('reverse','--remove',f'tcp:{port}')
+        try:
+            if server is not None:
+                adb('shell','touch',STATE+'/stop')
+                try:
+                    out,_=server.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    # The shell exec's exact PID is owned only by this fixture.
+                    adb('shell',f'p=$(cat {STATE}/pid); test -n "$p" && tr "\\000" " " < /proc/$p/cmdline | grep -q com.shomer.test.PlaybackSmokeServer && kill "$p"')
+                    server.communicate(timeout=10)
+                    raise AssertionError('guest fixture did not stop within 15 seconds')
+                assert server.returncode==0,'guest fixture process failed: '+out
+                assert adb('shell','cat',STATE+'/stopped').strip()=='1','guest fixture did not stop'
         finally:
-            server.shutdown();server.server_close()
-            if network_changed:
-                fence()
-                adb('shell','svc wifi disable; svc data disable; cmd connectivity airplane-mode enable')
+            adb('shell','rm -rf',STATE)
             fence()
