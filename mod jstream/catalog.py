@@ -91,6 +91,8 @@ overrides={
  'jen1':(['http://janus.shoutca.st:8869/'],'http://janus.shoutca.st:8869/stream'),
  'jms':(['http://stream.jewishmusicstream.com:8000/'],'https://stream.jewishmusicstream.com:8000/;'),
  'jms2':(['http://stream2.jewishmusicstream.com:8000/'],'https://stream.jewishradionetwork.com:8000/;'),
+ # Toker's public current site config /api/config and HEAD 200 audio/mpeg.
+ 'tkr':(['http://live.toker.fm:6060/'],'https://toker.fm/api/stream'),
 }
 for idx,(key,(old_urls,new)) in enumerate(overrides.items()):
  assert rows[key]['url'] in old_urls
@@ -102,4 +104,4 @@ for idx,(key,(old_urls,new)) in enumerate(overrides.items()):
  sm += [f'    goto :next_{idx}',f'    :replace_{idx}','    const-string p1, '+json.dumps(new),'    return-object p1',f'    :next_{idx}']
 sm += ['    return-object p1','.end method','']
 (root/app/'ShomerCatalog.smali').write_text('\n'.join(sm))
-print('PASS: complete pinned vendor catalog (37 records, 10 active), HTTPS directory, version-aware favorite-preserving migration, four exact publisher URL resolutions.')
+print('PASS: complete pinned vendor catalog (37 records, 10 active), HTTPS directory, version-aware favorite-preserving migration, five exact publisher URL resolutions.')

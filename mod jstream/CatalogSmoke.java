@@ -65,6 +65,10 @@ public final class CatalogSmoke {
         ensure("http://janus.shoutca.st:8869/stream".equals(stationUrl("jen1","http://janus.shoutca.st:8869/")),"JEN exact path");
         ensure("https://stream.jewishmusicstream.com:8000/;".equals(stationUrl("jms","http://stream.jewishmusicstream.com:8000/")),"JMS publisher");
         ensure("https://stream.jewishradionetwork.com:8000/;".equals(stationUrl("jms2","http://stream2.jewishmusicstream.com:8000/")),"JRN publisher");
+        ensure("https://toker.fm/api/stream".equals(stationUrl("tkr","http://live.toker.fm:6060/")),"Toker exact current publisher");
+        ensure("http://live.toker.fm:6062/".equals(stationUrl("tkrl","http://live.toker.fm:6062/")),"inactive low bitrate Toker not revived");
+        ensure("http://live.toker.fm:6060/".equals(stationUrl("other","http://live.toker.fm:6060/")),"Toker same URL wrong station unchanged");
+        ensure("http://127.0.0.1:9/newer".equals(stationUrl("tkr","http://127.0.0.1:9/newer")),"Toker future URL unchanged");
         ensure("http://127.0.0.1:9/newer".equals(stationUrl("rkhmusic","http://127.0.0.1:9/newer")),"future unrelated URL should pass through");
         ensure("http://media.93fm.co.il/livemusic".equals(stationUrl("other","http://media.93fm.co.il/livemusic")),"different station must not substitute");
         Method clean=Class.forName("com.brochos.jstream.ShomerMetadata").getMethod("clean",String.class);
@@ -84,6 +88,6 @@ public final class CatalogSmoke {
         Object large=entityCtor.newInstance((Object)new byte[4097]);
         ensure("".equals(readSmall.invoke(null,large,4096)),"oversized metadata rejected");
         System.out.println("PASS: actual APK ignores raw or encoded HTML and preserves bounded plain-text song metadata.");
-        System.out.println("PASS: actual APK catalog migration updates all current records, preserves favorites and future revisions; four exact provider URLs, future URLs unchanged.");
+        System.out.println("PASS: actual APK catalog migration updates all current records, preserves favorites and future revisions; five exact provider URLs, future URLs unchanged.");
     }
 }

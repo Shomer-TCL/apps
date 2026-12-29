@@ -55,7 +55,7 @@ def selected_row(nodes,label):
             and p[0]<=child[0] and p[1]<=child[1] and p[2]>=child[2] and p[3]>=child[3]):
             return True
     return False
-def choose(label,index,names_expected=None):
+def choose(label,index,names_expected=None,before_center=None):
     fence();key('KEYCODE_SOFT_RIGHT')
     wait(lambda n:has(n,rid('qualityHigh')) and has(n,rid('pager')) and has(n,text(label)),'synthetic station picker '+label)
     # The High tab receives focus on launch; down enters the first sorted row.
@@ -69,8 +69,12 @@ def choose(label,index,names_expected=None):
         names=[n.get('text') for n in nodes if rid('stationName')(n)]
         assert names==(names_expected or ['Synthetic A Slow','Synthetic B Fallback','Synthetic C Rejected']),names
         assert any(x.get('focused')=='true' and x.get('class','').endswith('ListView') for x in nodes),'no native ListView focus'
+    if before_center is not None:before_center()
     key('KEYCODE_DPAD_CENTER')
-    wait(lambda n:home(n) and has(n,lambda x:rid('thestream')(x) and text(label)(x)),'Home selected exact '+label)
+    if before_center is None:
+        wait(lambda n:home(n) and has(n,lambda x:rid('thestream')(x) and text(label)(x)),'Home selected exact '+label)
+    else:
+        wait(home,'Home after selected cached row vanished from current DB')
 def logs():
     return adb('logcat','-d','-s','JStreamPlayback:I',timeout=15)
 def count_log(marker):return logs().count(marker)
@@ -120,7 +124,7 @@ classes=work/'playback-smoke-classes'
 classes.mkdir(parents=True,exist_ok=True)
 jar=work/'playback-smoke-classes.jar'
 dex=work/'playback-smoke.zip'
-subprocess.run(['javac','--release','8','-d',str(classes),str(src/'PlaybackSmokeServer.java')],check=True)
+subprocess.run(['javac','--release','8','-d',str(classes),str(src/'PlaybackSmokeServer.java'),str(src/'FixtureRows.java')],check=True)
 subprocess.run(['jar','cf',str(jar),'-C',str(classes),'.'],check=True)
 subprocess.run([str(bt/'d8'),'--min-api','21','--output',str(dex),str(jar)],check=True)
 server=None
@@ -207,6 +211,41 @@ try:
         assert counters().get('unexpected',0)==0,'selected station path unexpectedly modified'
         verify_db(direct_rows,Path(td)/'after-direct.db')
         print('PASS: exact hdb/rkhmusic native-first silent playback, no legacy request, HTTP 200 HTML rejection without fallback.',flush=True)
+        # Reproduce an indefinitely preparing transport and cached station
+        # selection removed by catalog refresh. All rows remain synthetic.
+        deadline_rows=[('hdb','Synthetic G Stalled Direct',f'http://127.0.0.1:{port}/stall/',128,0),
+                       ('fixture-missing','Synthetic H Vanished Row',f'http://127.0.0.1:{port}/missing/',128,0)]
+        deadline_names=[row[1] for row in deadline_rows]
+        seed(deadline_rows,Path(td)/'deadline.db')
+        timeout_baseline=count_log('Station playback timed out')
+        missing_baseline=count_log('Station unavailable in the current catalog')
+        adb('shell','am','start','-W','-n',f'{PKG}/com.brochos.jstream.activity.HomeActivity')
+        wait(home,'deadline test Home')
+        choose(deadline_names[0],0,deadline_names)
+        request_seen('stall','native')
+        wait(status('Preparing'),'actual native attempt is preparing without HTTP response',timeout=10)
+        wait(status('Stopped'),'native no-response preparation terminates at engine deadline',timeout=40)
+        assert count_log('Station playback timed out')==timeout_baseline+1
+        assert count('stall','legacy')==0
+        assert count_log('Fallback: direct native player for selected station')==fallback_baseline+1
+        def remove_cached_fixture():
+            fence()
+            out=adb('shell',f'CLASSPATH={STATE}/server.zip app_process /system/bin com.shomer.test.FixtureRows')
+            assert 'PASS exact synthetic fixture row removed' in out,out
+        choose(deadline_names[1],1,deadline_names,before_center=remove_cached_fixture)
+        # Home could still show the previous Stopped status before the
+        # asynchronous result. Wait for a new exact terminal event first.
+        end=time.monotonic()+15
+        while time.monotonic()<end:
+            if count_log('Station unavailable in the current catalog')==missing_baseline+1:break
+            time.sleep(.25)
+        assert count_log('Station unavailable in the current catalog')==missing_baseline+1
+        wait(status('Stopped'),'cached station missing from database terminates without engine',timeout=15)
+        assert counters().get('unexpected',0)==0,'missing row started a media request'
+        assert pref_native()==before
+        verify_db(deadline_rows[:1],Path(td)/'after-deadline.db')
+        print('PASS: actual native 25-second stalled preparation deadline and removed cached station lookup terminal.',flush=True)
+
 finally:
     try:adb('shell','am','force-stop',PKG)
     finally:

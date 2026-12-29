@@ -12,6 +12,7 @@ public final class PlaybackSmokeServer {
     private static final Map<String,String> ROUTES = new HashMap<>();
     static {
         ROUTES.put("/slow/", "slow");
+        ROUTES.put("/stall/", "stall");
         ROUTES.put("/fallback/", "fallback");
         ROUTES.put("/rejected/", "rejected");
         ROUTES.put("/first-hdb/", "direct-hdb");
@@ -98,6 +99,12 @@ public final class PlaybackSmokeServer {
             if(route.equals("document")){
                 header(out,200,"text/html; charset=UTF-8",DOCUMENT.length,null);
                 if(body)out.write(DOCUMENT);
+                return;
+            }
+            if(route.equals("stall")){
+                // Stay silent past the production 25-second engine deadline.
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
+                while(System.nanoTime()<deadline&&!new File(dir,"stop").exists())Thread.sleep(100);
                 return;
             }
             if(route.equals("slow")){

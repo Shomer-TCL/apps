@@ -119,8 +119,7 @@
 
     if-eqz v0, :cond_0
 
-    if-eqz p1, :cond_0
-
+    # Null means no matching current station; ownership handles delivery.
     .line 53
     iget-object v0, p0, Lcom/brochos/jstream/a/b;->b:Lcom/brochos/jstream/a/c;
 
@@ -138,10 +137,15 @@
     .line 12
     check-cast p1, [Ljava/lang/String;
 
-    invoke-virtual {p0, p1}, Lcom/brochos/jstream/a/b;->a([Ljava/lang/String;)Lcom/brochos/jstream/Station;
-
+    :try_lookup
+    invoke-virtual {p0,p1},Lcom/brochos/jstream/a/b;->a([Ljava/lang/String;)Lcom/brochos/jstream/Station;
     move-result-object v0
-
+    :try_lookup_end
+    .catch Landroid/database/SQLException; {:try_lookup .. :try_lookup_end} :db_failure
+    return-object v0
+    :db_failure
+    move-exception v0
+    const/4 v0,0x0
     return-object v0
 .end method
 

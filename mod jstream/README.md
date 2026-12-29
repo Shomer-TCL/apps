@@ -24,3 +24,9 @@ The output is unsigned. The CI artifact contains only the verified aligned unsig
 
 - On default legacy mode, JRoot Radio and Kol Chai Music now start with direct Android native playback (the two reported indefinite Preparing stalls). Other stations keep their original engine and receive one exact-station native fallback only for actual legacy compatibility errors. Explicit HTTP, TLS/security/DNS and non-audio document failures are terminal; per-attempt ownership fences late callbacks and bounds Preparing. Existing manual native preference remains unchanged.
 - Fixed Geula.FM's raw HTML title issue: bounded plain-text only, using the original developer's HTTPS title metadata service. Synthetic loopback playback and document/rejection paths are exercised without external audio.
+
+## 2.1.10 station selection and Toker endpoint
+
+- Station lookup uses a separate bounded attempt, independent of the catalog/metadata serial queue. Missing or unreadable station records terminate with a clear error; a 10-second lookup deadline and existing 25-second player deadline are distinct. Stale callbacks cannot take over a newer selection.
+- Toker FM exact active station now uses the broadcaster-published HTTPS audio endpoint, confirmed by its public configuration and response headers. A future different vendor URL is left intact. The vendor still marks 10 of 37 records active; retired entries are not silently reactivated.
+- Native synthetic tests exercise stall timeout and the case where a selected cached station disappears from the database. Live station playback and physical Flip 2 behavior remain unverified.

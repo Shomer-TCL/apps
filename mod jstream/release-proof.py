@@ -79,7 +79,7 @@ def create(raw, aligned, signed, bt, out):
         assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
         assert 'application-debuggable' not in badging
         package.append(first.groups())
-    if package != [('com.shomer.jstream','40','2.1.9')]*3:
+    if package != [('com.shomer.jstream','41','2.1.10')]*3:
         raise ValueError('unexpected package or version')
     source = os.environ['GITHUB_SHA']
     if not re.fullmatch('[0-9a-f]{40}',source) or source != cmd('git','-C',os.environ['GITHUB_WORKSPACE'],'rev-parse','HEAD').strip():
@@ -90,7 +90,7 @@ def create(raw, aligned, signed, bt, out):
         'source_git_sha': source,
         'workflow_run_id': os.environ['GITHUB_RUN_ID'],
         'workflow_run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
-        'package': package[0][0], 'version_code': 40, 'version_name': '2.1.9', 'min_sdk':21, 'target_sdk':21,
+        'package': package[0][0], 'version_code': 41, 'version_name': '2.1.10', 'min_sdk':21, 'target_sdk':21,
         'build_output_sha256': sha(raw),
         'aligned_unsigned_apk_sha256': sha(aligned),
         'disposable_test_signed_apk_sha256': sha(signed),
@@ -98,7 +98,7 @@ def create(raw, aligned, signed, bt, out):
         'payload_sha256': payload(a),
         'payload_entry_count': len(a),
         'payload_algorithm': 'SHA-256 of compact ASCII JSON sorted [name, size, SHA-256] entry arrays; only v1 signature entries exempt; excludes signing blocks and alignment padding',
-        'offline_native_checks': {'result': 'PASS', 'api': 30, 'size': '240x320', 'densities': [120,160], 'synthetic_station_db_only': True, 'external_ipv4_ipv6_guest_egress_denied': True, 'themes':['Dark','Light','Follow system'], 'themes_persisted_and_system_transition_verified': True, 'native_softkeys': True, 'synthetic_transport_headers_redirect_timeout': True, 'full_catalog_migration_and_resolution': True, 'bounded_plain_metadata': True, 'native_fallback_and_terminal_guards': True},
+        'offline_native_checks': {'result': 'PASS', 'api': 30, 'size': '240x320', 'densities': [120,160], 'synthetic_station_db_only': True, 'external_ipv4_ipv6_guest_egress_denied': True, 'themes':['Dark','Light','Follow system'], 'themes_persisted_and_system_transition_verified': True, 'native_softkeys': True, 'synthetic_transport_headers_redirect_timeout': True, 'full_catalog_migration_and_resolution': True, 'bounded_plain_metadata': True, 'native_fallback_and_terminal_guards': True, 'bounded_selection_and_stalled_engine_native_checks': True},
         'physical_device_test': False,
         'production_signing': False
     }

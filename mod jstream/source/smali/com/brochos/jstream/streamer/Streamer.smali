@@ -9,6 +9,7 @@
 
 
 # instance fields
+.field private shomerLookup:Lcom/brochos/jstream/streamer/ShomerLookup;
 .field private shomerAttempt:Lcom/brochos/jstream/streamer/ShomerAttempt;
 .field private shomerEngine:I
 .field public a:Lcom/brochos/jstream/a/b;
@@ -1175,35 +1176,35 @@
 .end method
 
 .method private c(Ljava/lang/String;)V
-    .locals 3
-
-    .prologue
-    .line 649
+    .locals 5
     invoke-direct {p0}, Lcom/brochos/jstream/streamer/Streamer;->j()V
-
-    .line 651
-    new-instance v0, Lcom/brochos/jstream/a/b;
-
-    iget-object v1, p0, Lcom/brochos/jstream/streamer/Streamer;->q:Lcom/brochos/jstream/b;
-
-    invoke-direct {v0, p0, v1}, Lcom/brochos/jstream/a/b;-><init>(Lcom/brochos/jstream/a/c;Lcom/brochos/jstream/b;)V
-
-    iput-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->a:Lcom/brochos/jstream/a/b;
-
-    .line 652
-    iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->a:Lcom/brochos/jstream/a/b;
-
-    const/4 v1, 0x1
-
-    new-array v1, v1, [Ljava/lang/String;
-
-    const/4 v2, 0x0
-
-    aput-object p1, v1, v2
-
-    invoke-virtual {v0, v1}, Lcom/brochos/jstream/a/b;->execute([Ljava/lang/Object;)Landroid/os/AsyncTask;
-
-    .line 653
+    new-instance v0, Lcom/brochos/jstream/streamer/ShomerLookup;
+    invoke-direct {v0,p0}, Lcom/brochos/jstream/streamer/ShomerLookup;-><init>(Lcom/brochos/jstream/streamer/Streamer;)V
+    iput-object v0,p0,Lcom/brochos/jstream/streamer/Streamer;->shomerLookup:Lcom/brochos/jstream/streamer/ShomerLookup;
+    if-eqz p1, :missing
+    new-instance v1, Lcom/brochos/jstream/a/b;
+    iget-object v2,p0,Lcom/brochos/jstream/streamer/Streamer;->q:Lcom/brochos/jstream/b;
+    invoke-direct {v1,v0,v2},Lcom/brochos/jstream/a/b;-><init>(Lcom/brochos/jstream/a/c;Lcom/brochos/jstream/b;)V
+    iput-object v1,p0,Lcom/brochos/jstream/streamer/Streamer;->a:Lcom/brochos/jstream/a/b;
+    iget-object v2,p0,Lcom/brochos/jstream/streamer/Streamer;->c:Lcom/brochos/jstream/streamer/n;
+    const-wide/16 v3,0x2710
+    invoke-virtual {v2,v0,v3,v4},Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+    const/4 v2,0x1
+    new-array v2,v2,[Ljava/lang/String;
+    const/4 v3,0x0
+    aput-object p1,v2,v3
+    # The default serial executor can sit behind catalog/song HTTP tasks.
+    sget-object v3,Landroid/os/AsyncTask;->THREAD_POOL_EXECUTOR:Ljava/util/concurrent/Executor;
+    :try_start
+    invoke-virtual {v1,v3,v2},Landroid/os/AsyncTask;->executeOnExecutor(Ljava/util/concurrent/Executor;[Ljava/lang/Object;)Landroid/os/AsyncTask;
+    :try_end
+    .catch Ljava/lang/RuntimeException; {:try_start .. :try_end} :rejected
+    return-void
+    :rejected
+    move-exception v1
+    :missing
+    const/4 v1,0x0
+    invoke-virtual {p0,v0,v1},Lcom/brochos/jstream/streamer/Streamer;->shomerLookupResult(Lcom/brochos/jstream/streamer/ShomerLookup;Lcom/brochos/jstream/Station;)V
     return-void
 .end method
 
@@ -1437,6 +1438,12 @@
     .prologue
     const/4 v2, 0x0
 
+    iget-object v0,p0,Lcom/brochos/jstream/streamer/Streamer;->shomerLookup:Lcom/brochos/jstream/streamer/ShomerLookup;
+    iput-object v2,p0,Lcom/brochos/jstream/streamer/Streamer;->shomerLookup:Lcom/brochos/jstream/streamer/ShomerLookup;
+    if-eqz v0,:lookup_done
+    iget-object v1,p0,Lcom/brochos/jstream/streamer/Streamer;->c:Lcom/brochos/jstream/streamer/n;
+    invoke-virtual {v1,v0},Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
+    :lookup_done
     .line 656
     iget-object v0, p0, Lcom/brochos/jstream/streamer/Streamer;->a:Lcom/brochos/jstream/a/b;
 
@@ -1745,6 +1752,16 @@
     const-string v0, "Station host could not be found"
     goto :notify
     :timeout
+    const/16 v0, 0x534c
+    if-ne p1,v0,:lookup_timeout
+    const-string v0,"Station unavailable in the current catalog"
+    goto :notify
+    :lookup_timeout
+    const/16 v0,0x5356
+    if-ne p1,v0,:engine_timeout
+    const-string v0,"Station selection timed out"
+    goto :notify
+    :engine_timeout
     const/16 v0, 0x5357
     if-eq p1, v0, :timed_out
     const/16 v0, -0x6e
@@ -2865,5 +2882,49 @@
     return-void
     :terminal
     invoke-virtual {p0, p2, p3}, Lcom/brochos/jstream/streamer/Streamer;->a(II)V
+    return-void
+.end method
+
+.method private shomerLookupActive(Lcom/brochos/jstream/streamer/ShomerLookup;)Z
+    .locals 2
+    const/4 v0,0x0
+    if-eqz p1,:done
+    iget-object v1,p0,Lcom/brochos/jstream/streamer/Streamer;->shomerLookup:Lcom/brochos/jstream/streamer/ShomerLookup;
+    if-ne p1,v1,:done
+    iget-boolean v1,p0,Lcom/brochos/jstream/streamer/Streamer;->b:Z
+    if-nez v1,:done
+    invoke-direct {p0},Lcom/brochos/jstream/streamer/Streamer;->e()Z
+    move-result v0
+    :done
+    return v0
+.end method
+
+.method public shomerLookupResult(Lcom/brochos/jstream/streamer/ShomerLookup;Lcom/brochos/jstream/Station;)V
+    .locals 2
+    invoke-direct {p0,p1},Lcom/brochos/jstream/streamer/Streamer;->shomerLookupActive(Lcom/brochos/jstream/streamer/ShomerLookup;)Z
+    move-result v0
+    if-eqz v0,:done
+    invoke-direct {p0},Lcom/brochos/jstream/streamer/Streamer;->j()V
+    if-eqz p2,:missing
+    invoke-direct {p0,p2},Lcom/brochos/jstream/streamer/Streamer;->c(Lcom/brochos/jstream/Station;)V
+    return-void
+    :missing
+    const/16 v0,0x534c
+    const/4 v1,0x0
+    invoke-virtual {p0,v0,v1},Lcom/brochos/jstream/streamer/Streamer;->a(II)V
+    :done
+    return-void
+.end method
+
+.method public shomerLookupTimedOut(Lcom/brochos/jstream/streamer/ShomerLookup;)V
+    .locals 2
+    invoke-direct {p0,p1},Lcom/brochos/jstream/streamer/Streamer;->shomerLookupActive(Lcom/brochos/jstream/streamer/ShomerLookup;)Z
+    move-result v0
+    if-eqz v0,:done
+    invoke-direct {p0},Lcom/brochos/jstream/streamer/Streamer;->j()V
+    const/16 v0,0x5356
+    const/4 v1,0x0
+    invoke-virtual {p0,v0,v1},Lcom/brochos/jstream/streamer/Streamer;->a(II)V
+    :done
     return-void
 .end method

@@ -162,5 +162,18 @@
     const-string p1, "https://stream.jewishradionetwork.com:8000/;"
     return-object p1
     :next_3
+    const-string v0, "tkr"
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :next_4
+    const-string v0, "http://live.toker.fm:6060/"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-nez v1, :replace_4
+    goto :next_4
+    :replace_4
+    const-string p1, "https://toker.fm/api/stream"
+    return-object p1
+    :next_4
     return-object p1
 .end method

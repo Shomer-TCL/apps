@@ -33,7 +33,7 @@ for directory in [a/'smali',a/'res']:
 signature=m1.find('permission')
 assert signature.get(A+'name')=='com.shomer.jstream.PRIVATE_PLAYBACK' and signature.get(A+'protectionLevel')=='signature'
 badging=subprocess.check_output([str(bt/'aapt'),'dump','badging',str(apk)],text=True)
-assert "package: name='com.shomer.jstream' versionCode='40' versionName='2.1.9'" in badging
+assert "package: name='com.shomer.jstream' versionCode='41' versionName='2.1.10'" in badging
 assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
 assert "launchable-activity: name='com.brochos.jstream.activity.HomeActivity'" in badging
 assert "uses-permission: name='com.android.vending.BILLING'" not in badging
@@ -50,7 +50,7 @@ db=read(b/'smali/com/brochos/jstream/b.smali')
 assert 'const/4 v2, 0x2' in db and 'ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V' in db
 assert 'ShomerCatalog;->resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;' in read(b/'smali/com/brochos/jstream/Station.smali')
 assert 'https://jstream.brochos.com/alla' in read(b/'smali/com/brochos/jstream/i.smali')
-print('PASS: all 37 exact vendor catalog entries, version-aware existing DB migration and four publisher-specific URL resolutions; analytics and media-browser whitelist unchanged.')
+print('PASS: all 37 exact vendor catalog entries, version-aware existing DB migration and five publisher-specific URL resolutions; analytics and media-browser whitelist unchanged.')
 for filename in ('f.smali','d/b.smali','streamer/Streamer.smali','activity/HomeActivity.smali'):
  assert 'ShomerMetadata;->clean(Ljava/lang/String;)Ljava/lang/String;' in read(b/'smali/com/brochos/jstream'/filename),filename
 print('PASS: reported raw HTML song metadata suppressed at poll, service, station list and Home display.')
