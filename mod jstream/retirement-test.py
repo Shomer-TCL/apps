@@ -15,6 +15,10 @@ def fence():
 def snapshot(label):
  fence()
  adb('shell','am','start','-W','-n',APP)
+ # Home can be blocked at the Android legacy permission/warning and app
+ # disclaimer; the real Stations entry point initializes the catalog.
+ subprocess.run([sys.executable,str(Path(__file__).with_name('keypad-test.py')),'--open-stations-only'],check=True,timeout=240)
+ fence()
  deadline=time.monotonic()+20
  while time.monotonic()<deadline:
   try:

@@ -1,4 +1,4 @@
-import os, re, struct, subprocess, time, xml.etree.ElementTree as ET
+import os, re, struct, subprocess, sys, time, xml.etree.ElementTree as ET
 from pathlib import Path
 adb=[os.environ.get('ADB','adb'),'-s',os.environ.get('ANDROID_SERIAL','emulator-5560')]
 def call(*args,timeout=30):
@@ -161,6 +161,14 @@ def open_menu():
  key('KEYCODE_SOFT_LEFT')
  return menu_wait('player left softkey opens Stations Menu tab')
 home_wait('Home hint-only keypad surface')
+if sys.argv[1:]==['--open-stations-only']:
+ # Fresh-install catalog check: traverse the same legacy Android permission
+ # review/warning and in-app disclaimer, then open Stations via its real key.
+ # Never select a station; guest network is fenced by the calling test.
+ key('KEYCODE_SOFT_RIGHT')
+ stations_wait('station picker opens for catalog creation or upgrade')
+ sys.exit(0)
+assert not sys.argv[1:], 'unexpected keypad test argument'
 # No station selected: the exact original Play behavior routes to the station picker.
 # This checks physical OK without attempting any real playback.
 key('KEYCODE_DPAD_CENTER')
