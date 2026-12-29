@@ -1,0 +1,42 @@
+name: Kol Halashon package-only offline verification
+on:
+  workflow_dispatch:
+    inputs:
+      input_asset_id:
+        description: Exact restricted draft-release input asset ID
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: kol-halashon-offline-check
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Exact package-only rebuild and offline Android 11 launch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Fetch exact transient owner-provided input, rebuild, test offline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_ASSET_ID: ${{ inputs.input_asset_id }}
+        run: bash 'mod kol haloshon/ci.sh'
+      - name: Upload verified unsigned candidate and proof
+        if: ${{ success() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: kol-halashon-unsigned-tested-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/kol-proof/kol-halashon-unsigned.apk
+            ${{ runner.temp }}/kol-proof/proof.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
