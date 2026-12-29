@@ -246,10 +246,6 @@
     .line 61
     invoke-virtual {p0}, Lcom/brochos/jstream/c/b;->c()Landroid/support/v4/app/q;
 
-    move-result-object v0
-
-    invoke-virtual {v0}, Landroid/support/v4/app/q;->getApplicationContext()Landroid/content/Context;
-
     move-result-object v1
 
     .line 63

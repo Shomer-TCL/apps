@@ -380,6 +380,30 @@ p.write_text(p.read_text()+'''
     return-void
 .end method
 ''')
+# The cursor row layout now uses activity-local theme attributes. The old adapter
+# was constructed using getApplicationContext(), which cannot apply user-selected
+# Light/Dark themes and can fail resolving our custom ?attr values on inflation.
+# Use the attached StationActivity for UI inflation/row binder only; the DB loader
+# keeps its original application context and lifecycle.
+path='smali/com/brochos/jstream/c/b.smali'
+anchor='''    .line 61
+    invoke-virtual {p0}, Lcom/brochos/jstream/c/b;->c()Landroid/support/v4/app/q;
+
+    move-result-object v0
+
+    invoke-virtual {v0}, Landroid/support/v4/app/q;->getApplicationContext()Landroid/content/Context;
+
+    move-result-object v1
+
+    .line 63
+    new-instance v0, Lcom/brochos/jstream/f/k;'''
+edit(path,anchor,'''    .line 61
+    invoke-virtual {p0}, Lcom/brochos/jstream/c/b;->c()Landroid/support/v4/app/q;
+
+    move-result-object v1
+
+    .line 63
+    new-instance v0, Lcom/brochos/jstream/f/k;''')
 # Explicit content label for changing ImageButton state.
 for code,label in [('0x7f02005d','Stop'),('0x7f020058','Play')]:
  anchor=f'    const v1, {code}\n\n    invoke-virtual {{v0, v1}}, Landroid/widget/ImageButton;->setImageResource(I)V'

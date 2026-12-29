@@ -11,6 +11,12 @@ cleanup() {
  trap - EXIT
  if [[ $status != 0 ]]; then
    tail -n 30 "$base/emulator.log" >&2 2>/dev/null || true
+   # Isolated emulator contains only synthetic station rows; capture only JVM/
+   # Android runtime fatal diagnostics, not full system/app logs or screenshots.
+   if [[ -n "$emulator_pid" && -x "$base/sdk/platform-tools/adb" ]]; then
+     echo 'Failure diagnostic: AndroidRuntime error log (isolated synthetic guest)' >&2
+     timeout 15s "$base/sdk/platform-tools/adb" -s emulator-5560 logcat -b crash -d -s AndroidRuntime:E 2>/dev/null | tail -n 100 >&2 || true
+   fi
  fi
  if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" 2>/dev/null || true; fi
  if [[ -x "$base/sdk/platform-tools/adb" ]]; then "$base/sdk/platform-tools/adb" kill-server >/dev/null 2>&1 || true; fi

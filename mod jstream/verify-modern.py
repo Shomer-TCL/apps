@@ -46,6 +46,33 @@ for name in ['a','PrefActivity']:
 t=read(sm+'StationActivity.smali');assert '->markQuality' in t and 'setOnPageChangeListener' in t
 assert '->markQuality' in read(sm+'l.smali')
 assert '->setActivated(Z)V' in read(sm+'FlipMenu.smali')
+# Row inflation must use the per-activity theme, not the default application context.
+row_fragment=read('smali/com/brochos/jstream/c/b.smali')
+row_create=row_fragment.split('.method public d(Landroid/os/Bundle;)V',1)[1].split('.end method',1)[0]
+loader=row_fragment.split('.method public a(ILandroid/os/Bundle;)Landroid/support/v4/a/m;',1)[1].split('.end method',1)[0]
+assert 'getApplicationContext()' not in row_create
+assert '->c()Landroid/support/v4/app/q;\n\n    move-result-object v1\n\n    .line 63' in row_create
+assert 'getApplicationContext()' in loader
+# Audit all themed layout entry points: Home/Favorites/Stations use their
+# activity setContentView; Home includes loading + player, Favorites includes rows.
+# Preferences and native dialogs receive the themed activity, PopupMenu gets its
+# current Activity owner, and station row adapter is the separately guarded path.
+for cls in ('HomeActivity','FavsActivity','StationActivity'):
+    uv=read(sm+cls+'.smali')
+    assert f'invoke-virtual {{p0, v0}}, Lcom/brochos/jstream/activity/{cls};->setContentView(I)V' in uv
+    assert '->onCreate(Landroid/os/Bundle;)V' in uv
+    assert 'invoke-static {p0}, Lcom/brochos/jstream/activity/FlipMenu;->bind(Landroid/app/Activity;)V' in uv
+home=read(sm+'HomeActivity.smali')
+pref=read(sm+'PrefActivity.smali')
+assert home.count('invoke-direct {v0, p0}, Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;)V')==2
+assert pref.count('invoke-direct {v0, p0}, Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;)V')==1
+assert 'invoke-virtual {p0, v0}, Lcom/brochos/jstream/activity/PrefActivity;->addPreferencesFromResource(I)V' in pref
+assert 'getApplicationContext()' not in pref
+assert 'iget-object v0, p0, Lcom/brochos/jstream/activity/FlipMenu;->owner:Landroid/app/Activity;' in read(sm+'FlipMenu.smali')
+assert 'invoke-direct {v2, v0, p1}, Landroid/widget/PopupMenu;-><init>(Landroid/content/Context;Landroid/view/View;)V' in read(sm+'FlipMenu.smali')
+assert home.count('getApplicationContext()')==2 and home.count('invoke-virtual {v1, v0}, Landroid/content/Context;->startService(Landroid/content/Intent;)Landroid/content/ComponentName;')==2
+assert 'getApplicationContext()' not in read(sm+'StationActivity.smali')
+assert 'getApplicationContext()' not in read(sm+'FavsActivity.smali')
 # All original vendor UI preference values and application source outside exact UI
 # changes retained by the baseline patch; specifically pin streaming, analytics and catalog.
 for p in ('res/raw/stations.json','res/raw/gtm_analytics','res/xml/allowed_media_browser_callers.xml','smali/com/brochos/jstream/streamer/MusicService.smali'):

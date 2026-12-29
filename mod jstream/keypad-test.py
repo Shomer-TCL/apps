@@ -9,6 +9,18 @@ def key(code):
 def tree():
  call('shell','uiautomator','dump','/sdcard/offline-ui.xml',timeout=15)
  return list(ET.fromstring(call('exec-out','cat','/sdcard/offline-ui.xml',timeout=10)).iter('node'))
+def resumed_activity(expected):
+    def current():
+        out=call('shell','dumpsys','activity','activities',timeout=15)
+        lines=[line.strip() for line in out.splitlines() if 'mResumedActivity:' in line]
+        return any('com.shomer.jstream/com.brochos.jstream.activity.'+expected in line for line in lines)
+    end=time.monotonic()+15
+    while time.monotonic()<end:
+        if current():
+            print('PASS: actual resumed activity',expected,flush=True)
+            return
+        time.sleep(1)
+    raise AssertionError('expected resumed activity '+expected)
 def printui(nodes):
  print('UI controls:',[(n.get('resource-id','').split('/')[-1],n.get('class','').split('.')[-1],n.get('focused'),n.get('selected')) for n in nodes if n.get('resource-id') or n.get('focused')=='true'],flush=True)
 def wait(pred,label,seconds=90):
@@ -125,6 +137,7 @@ nodes=wait(lambda n:has(n,rid('stationButton')) and has(n,rid('flipMenu')) and h
 focus(rid('playButton'),'Play (do not activate)')
 focus(rid('stationButton'),'Stations');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,rid('qualityHigh')) and has(n,rid('qualityRadio')) and has(n,rid('flipMenu')),'Stations picker')
+resumed_activity('StationActivity')
 focus(rid('qualityRadio'),'Radio Quality');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Synthetic Radio')) and not has(n,txt('Synthetic High')),'exact synthetic Radio category')
 focus(rid('qualityHigh'),'High Quality');key('KEYCODE_DPAD_CENTER')
@@ -147,6 +160,7 @@ focus(txt('Edit'),'Favorites Edit');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Editing Mode')),'Favorites edit mode')
 focus(rid('fav1'),'Favorite slot one');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,rid('qualityRadio')),'Favorite station picker')
+resumed_activity('StationActivity')
 focus(rid('qualityRadio'),'Radio category in favorite picker');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Synthetic Radio')) and not has(n,txt('Synthetic High')),'exact synthetic Radio in favorite picker')
 key('KEYCODE_DPAD_DOWN')
