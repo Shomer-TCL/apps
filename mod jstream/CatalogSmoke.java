@@ -60,23 +60,28 @@ public final class CatalogSmoke {
                 ensure("6".equals(value(db,"SELECT lv FROM stations WHERE _id='rkhmusic'")),"current catalog inserted");
             }
             Method restore=merge.getDeclaringClass().getMethod("restore",dbClass);
+            Method retire=merge.getDeclaringClass().getMethod("retire",dbClass);
+            Method isRetired=merge.getDeclaringClass().getMethod("isRetired",String.class);
             for (int i=0;i<2;i++) {
                 restore.invoke(null,db);
-                ensure("13".equals(value(db,"SELECT COUNT(*) FROM stations")),"two unique local revivals");
-                ensure("Talkline Communications|https://s3.radio.co/s99394000b/listen|0|1".equals(value(db,"SELECT name||'|'||url||'|'||kbps||'|'||lv FROM stations WHERE _id='tlc'")),"Talkline exact canonical station and provider revision");
                 ensure("JM in the AM|https://nsn.streamguys1.com/nsnstream|128|4".equals(value(db,"SELECT name||'|'||url||'|'||kbps||'|'||lv FROM stations WHERE _id='jm1'")),"JM exact canonical station and provider revision");
-                ensure("0".equals(value(db,"SELECT COUNT(*) FROM stations WHERE _id IN ('tline','jm2')")),"duplicates remain retired");
-                ensure(prior.equals(value(db,"SELECT group_concat(_id||':'||station,'|') FROM (SELECT * FROM favs ORDER BY _id)")),"revival preserves all favorites");
+                ensure("0".equals(value(db,"SELECT COUNT(*) FROM stations WHERE _id IN ('tlc','tline','jm2')")),"Talkline and duplicate rates remain retired");
             }
-            sql(db,"UPDATE stations SET url='http://127.0.0.1:9/future' WHERE _id IN ('tlc','jm1')");
-            restore.invoke(null,db);
-            ensure("http://127.0.0.1:9/future".equals(value(db,"SELECT url FROM stations WHERE _id='tlc'")),"different same-revision URL preserved");
-            ensure("http://127.0.0.1:9/future".equals(value(db,"SELECT url FROM stations WHERE _id='jm1'")),"JM different same-revision URL preserved");
-            sql(db,"UPDATE stations SET lv=999,name='Future Talkline',url='http://127.0.0.1:9/future2' WHERE _id='tlc'");
             sql(db,"UPDATE stations SET lv=999,name='Future JM',url='http://127.0.0.1:9/future3' WHERE _id='jm1'");
-            restore.invoke(null,db);
-            ensure("Future Talkline|http://127.0.0.1:9/future2|999".equals(value(db,"SELECT name||'|'||url||'|'||lv FROM stations WHERE _id='tlc'")),"higher provider record preserved");
-            ensure("Future JM|http://127.0.0.1:9/future3|999".equals(value(db,"SELECT name||'|'||url||'|'||lv FROM stations WHERE _id='jm1'")),"JM higher provider record preserved");
+            for (String id : new String[]{"gula","hdb","rkhmusic","tlc","tline"}) {
+                sql(db,"INSERT OR REPLACE INTO stations VALUES('"+id+"','Retired','http://127.0.0.1:9/retired',128,999)");
+                ensure(Boolean.TRUE.equals(isRetired.invoke(null,id)),"retired ID guarded: "+id);
+            }
+            for (String id : new String[]{"shr24","tkr","nyjr","rkh1","jen1","jms","jms2","jm1","other"}) {
+                ensure(Boolean.FALSE.equals(isRetired.invoke(null,id)),"retained ID blocked: "+id);
+            }
+            for (int i=0;i<2;i++) {
+                retire.invoke(null,db);
+                ensure("9".equals(value(db,"SELECT COUNT(*) FROM stations")),"eight active plus unknown future");
+                ensure("0".equals(value(db,"SELECT COUNT(*) FROM stations WHERE _id IN ('gula','hdb','rkhmusic','tlc','tline')")),"retirement exact and independent of revision");
+                ensure("Future JM|http://127.0.0.1:9/future3|999".equals(value(db,"SELECT name||'|'||url||'|'||lv FROM stations WHERE _id='jm1'")),"retained higher provider record preserved");
+                ensure(prior.equals(value(db,"SELECT group_concat(_id||':'||station,'|') FROM (SELECT * FROM favs ORDER BY _id)")),"favorites changed");
+            }
         } finally { close.invoke(db); }
         ensure("https://live.kcm.fm/livemusic".equals(stationUrl("rkhmusic","http://media.93fm.co.il/livemusic")),"KCM exact publisher");
         ensure("https://live.kcm.fm/livemusic".equals(stationUrl("rkhmusic","http://jradio.ilcast.com:8000/livemusic")),"KCM original stale address");
@@ -107,6 +112,6 @@ public final class CatalogSmoke {
         ensure("".equals(readSmall.invoke(null,large,4096)),"oversized metadata rejected");
         System.out.println("PASS: actual APK ignores raw or encoded HTML and preserves bounded plain-text song metadata.");
         System.out.println("PASS: actual APK catalog migration updates all current records, preserves favorites and future revisions; five exact provider URLs, future URLs unchanged.");
-        System.out.println("PASS: actual APK restores exact Talkline and JM canonical records, keeps duplicate rates retired and preserves favorites and later provider revisions.");
+        System.out.println("PASS: actual APK retires exactly four stations (five IDs), preserves JM, favorites, unrelated and newer retained records, and rejects retired IDs in refresh.");
     }
 }

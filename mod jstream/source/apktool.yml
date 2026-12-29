@@ -7,8 +7,8 @@ sdkInfo:
   minSdkVersion: 21
   targetSdkVersion: 21
 versionInfo:
-  versionCode: 42
-  versionName: 2.1.11
+  versionCode: 43
+  versionName: 2.1.12
 resourcesInfo:
   packageId: 127
   packageName: com.brochos.jstream

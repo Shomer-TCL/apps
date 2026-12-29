@@ -31,6 +31,12 @@ The output is unsigned. The CI artifact contains only the verified aligned unsig
 - Toker FM exact active station now uses the broadcaster-published HTTPS audio endpoint, confirmed by its public configuration and response headers. A future different vendor URL is left intact. The vendor still marks 10 of 37 records active; retired entries are not silently reactivated.
 - Native synthetic tests exercise stall timeout and the case where a selected cached station disappears from the database. Live station playback and physical Flip 2 behavior remain unverified.
 
+## 2.1.12 station list cleanup
+
+- Retire Talkline Communications (both legacy IDs), Geula.FM, JRoot Radio, and Radio Kol Chai Music at the owner's request. Eight stations remain on fresh installs, including Shira24 and JM in the AM.
+- Database v4 removes only those five IDs regardless of provider revision, preserves Favorites records and all other station rows, and skips those IDs during live directory refresh. Older installs still receive the existing v2 and v3 migrations.
+- Tests use synthetic audio and isolated offline Android 11 instances; this is a catalog change, not a claim of live playback verification.
+
 ## 2.1.11 retired station recovery
 
 - Restore canonical Talkline Communications and JM in the AM with broadcaster-published HTTPS endpoints confirmed by audio response headers. Preserve the original IDs and favorites; leave duplicate inactive streams retired.

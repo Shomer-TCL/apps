@@ -138,12 +138,14 @@ bash "$src/transport-test.sh" "$bt" "$base"
 fence
 bash "$src/catalog-test.sh" "$bt" "$base"
 fence
+python3 "$src/retirement-test.py" "$base"
+fence
 for density in 120 160; do
  "$ADB" shell am force-stop com.shomer.jstream
  "$ADB" shell pm clear com.shomer.jstream
  "$ADB" shell wm density "$density"
  fence
- # Seed the app's exact version-2 SQLite schema with only synthetic, closed
+ # Seed the app's exact version-4 SQLite schema with only synthetic, closed
  # loopback destinations. Do not rely on a vendor station catalog at runtime.
  python3 "$src/fixture-db.py" create "$base/synthetic-$density.db"
  "$ADB" push "$base/synthetic-$density.db" /data/local/tmp/jstream-synthetic.db

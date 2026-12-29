@@ -298,6 +298,10 @@
 
     check-cast v1, Ljava/lang/String;
 
+    invoke-static {v1}, Lcom/brochos/jstream/ShomerCatalog;->isRetired(Ljava/lang/String;)Z
+    move-result v2
+    if-nez v2, :goto_3
+
     .line 145
     :try_start_3
     invoke-virtual {v8, v1}, Lorg/json/JSONObject;->get(Ljava/lang/String;)Ljava/lang/Object;

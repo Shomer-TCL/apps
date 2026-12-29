@@ -32,7 +32,7 @@ edit(app/'i.smali','"http://jstream.brochos.com/alla"','"https://jstream.brochos
 # No schema or favorite changes; future rows with greater version are never reverted.
 edit(app/'b.smali','''    const/4 v2, 0x1
 
-    invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>''','''    const/4 v2, 0x3
+    invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>''','''    const/4 v2, 0x4
 
     invoke-direct {p0, p1, v0, v1, v2}, Landroid/database/sqlite/SQLiteOpenHelper;-><init>''')
 edit(app/'b.smali','''    .line 119
@@ -44,9 +44,14 @@ edit(app/'b.smali','''    .line 119
     invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->merge(Landroid/database/sqlite/SQLiteDatabase;)V
     :restore_gate
     const/4 v0, 0x3
-    if-ge p2, v0, :done
+    if-ge p2, v0, :retire_gate
     if-lt p3, v0, :done
     invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V
+    :retire_gate
+    const/4 v0, 0x4
+    if-ge p2, v0, :done
+    if-lt p3, v0, :done
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->retire(Landroid/database/sqlite/SQLiteDatabase;)V
     :done
     return-void
 .end method''')
@@ -60,6 +65,7 @@ edit(app/'b.smali','''    .line 103
     const-string v0, "create index nameidx on stations( name )"''','''    .line 103
     :cond_1
     invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->restore(Landroid/database/sqlite/SQLiteDatabase;)V
+    invoke-static {p1}, Lcom/brochos/jstream/ShomerCatalog;->retire(Landroid/database/sqlite/SQLiteDatabase;)V
     const-string v0, "create index nameidx on stations( name )"''')
 edit(app/'Station.smali','''.method public c()Ljava/lang/String;
     .locals 1
@@ -97,13 +103,12 @@ for stmt in statements:
  sm += ['    const-string v0, '+json.dumps(stmt,ensure_ascii=True),
         '    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V']
 sm += ['    return-void','.end method','','.method public static restore(Landroid/database/sqlite/SQLiteDatabase;)V','    .locals 1']
-# Published current Talkline and NSN public sources, independently of inactive
+# Published current NSN public source, independently of inactive
 # vendor entries. Reuse canonical IDs (not tline/jm2, duplicate legacy rates).
 # Keep vendor lv rather than inventing a local high lv; normal sync accepts
 # higher provider updates/retirements. A missing row is restored only at v3
 # creation or migration, never on each refresh. Unknown bitrate remains zero.
 revivals={
- 'tlc':'https://s3.radio.co/s99394000b/listen',
  'jm1':'https://nsn.streamguys1.com/nsnstream',
 }
 for key,new_url in sorted(revivals.items()):
@@ -117,7 +122,32 @@ for key,new_url in sorted(revivals.items()):
  ):
   sm += ['    const-string v0, '+json.dumps(stmt,ensure_ascii=True),
          '    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V']
-sm += ['    return-void','.end method','','.method public static resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;','    .locals 2']
+# Owner-selected local exclusions are independent of provider revisions.
+retired=('gula','hdb','rkhmusic','tlc','tline')
+assert all(k in rows for k in retired)
+sm += ['    return-void','.end method','','.method public static retire(Landroid/database/sqlite/SQLiteDatabase;)V','    .locals 1',
+       '    const-string v0, '+json.dumps("DELETE FROM stations WHERE _id IN ("+','.join(map(sql,retired))+")"),
+       '    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V',
+       '    return-void','.end method','','.method public static isRetired(Ljava/lang/String;)Z','    .locals 1']
+for key in retired:
+ sm += ['    const-string v0, '+json.dumps(key),
+        '    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z',
+        '    move-result v0','    if-nez v0, :retired']
+sm += ['    const/4 v0, 0x0','    return v0','    :retired','    const/4 v0, 0x1','    return v0','.end method','']
+# The live updater ignores these exact IDs before processing a JSON row, even
+# if the vendor reactivates them or publishes a higher revision.
+edit(app/'i.smali',"""    check-cast v1, Ljava/lang/String;
+
+    .line 145
+    :try_start_3""","""    check-cast v1, Ljava/lang/String;
+
+    invoke-static {v1}, Lcom/brochos/jstream/ShomerCatalog;->isRetired(Ljava/lang/String;)Z
+    move-result v2
+    if-nez v2, :goto_3
+
+    .line 145
+    :try_start_3""")
+sm += ['.method public static resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;','    .locals 2']
 # Exact public publisher station sources, not guesses or generic player URL input.
 # A changed future upstream URL is authoritative; only old/current known stale strings match.
 overrides={
@@ -138,4 +168,4 @@ for idx,(key,(old_urls,new)) in enumerate(overrides.items()):
  sm += [f'    goto :next_{idx}',f'    :replace_{idx}','    const-string p1, '+json.dumps(new),'    return-object p1',f'    :next_{idx}']
 sm += ['    return-object p1','.end method','']
 (root/app/'ShomerCatalog.smali').write_text('\n'.join(sm))
-print('PASS: complete pinned vendor catalog (37 records, 10 active), HTTPS directory, version-aware favorite-preserving migration, five exact publisher URL resolutions; two confirmed unique Talkline and JM revivals.')
+print('PASS: complete pinned vendor catalog (37 records, 10 active), HTTPS directory, version-aware favorite-preserving migration, five exact publisher URL resolutions; one canonical JM revival and four owner-selected exclusions.')

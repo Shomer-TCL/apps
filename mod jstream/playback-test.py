@@ -106,7 +106,7 @@ def release_slow():
 
 def seed(rows,path):
     with sqlite3.connect(path) as db:
-        db.executescript('CREATE TABLE stations(_id text primary key,name text not null,url text not null,kbps integer,lv integer); CREATE INDEX nameidx ON stations(name); CREATE TABLE favs(_id integer primary key,station text not null); PRAGMA user_version=3;')
+        db.executescript('CREATE TABLE stations(_id text primary key,name text not null,url text not null,kbps integer,lv integer); CREATE INDEX nameidx ON stations(name); CREATE TABLE favs(_id integer primary key,station text not null); PRAGMA user_version=4;')
         db.executemany('INSERT INTO stations VALUES(?,?,?,?,?)',rows)
     adb('shell','am','force-stop',PKG)
     adb('push',str(path),'/data/local/tmp/jstream-playback-synthetic.db')
@@ -115,7 +115,7 @@ def seed(rows,path):
 def verify_db(rows,path):
     adb('shell','am','force-stop',PKG);adb('pull',f'/data/user/0/{PKG}/databases/stations.db',str(path))
     with sqlite3.connect(f'file:{path}?mode=ro',uri=True) as db:
-        assert db.execute('PRAGMA user_version').fetchone()==(3,)
+        assert db.execute('PRAGMA user_version').fetchone()==(4,)
         assert db.execute('SELECT _id,name,url,kbps,lv FROM stations ORDER BY _id').fetchall()==sorted(rows)
 assert len(sys.argv)==3, 'usage: playback-test.py BUILD_TOOLS WORK'
 bt,work=map(Path,sys.argv[1:])

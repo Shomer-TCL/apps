@@ -106,11 +106,43 @@
     invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
     const-string v0, "UPDATE stations SET name='JM in the AM',url='https://nsn.streamguys1.com/nsnstream',kbps=128,lv=4 WHERE _id='jm1' AND (lv IS NULL OR lv<4 OR (lv=4 AND url='http://stream0.wfmu.org/jm-128k.mp3'))"
     invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
-    const-string v0, "INSERT OR IGNORE INTO stations(_id,name,url,kbps,lv) VALUES('tlc','Talkline Communications','https://s3.radio.co/s99394000b/listen',0,1)"
-    invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
-    const-string v0, "UPDATE stations SET name='Talkline Communications',url='https://s3.radio.co/s99394000b/listen',kbps=0,lv=1 WHERE _id='tlc' AND (lv IS NULL OR lv<1 OR (lv=1 AND url='http://www.talklinecommunications.com:8000/stream1'))"
+    return-void
+.end method
+
+.method public static retire(Landroid/database/sqlite/SQLiteDatabase;)V
+    .locals 1
+    const-string v0, "DELETE FROM stations WHERE _id IN ('gula','hdb','rkhmusic','tlc','tline')"
     invoke-virtual {p0, v0}, Landroid/database/sqlite/SQLiteDatabase;->execSQL(Ljava/lang/String;)V
     return-void
+.end method
+
+.method public static isRetired(Ljava/lang/String;)Z
+    .locals 1
+    const-string v0, "gula"
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :retired
+    const-string v0, "hdb"
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :retired
+    const-string v0, "rkhmusic"
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :retired
+    const-string v0, "tlc"
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :retired
+    const-string v0, "tline"
+    invoke-virtual {v0, p0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-nez v0, :retired
+    const/4 v0, 0x0
+    return v0
+    :retired
+    const/4 v0, 0x1
+    return v0
 .end method
 
 .method public static resolve(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
