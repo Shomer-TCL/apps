@@ -1,0 +1,11 @@
+*.apk
+*.apks
+*.jar
+*.jks
+*.keystore
+build/
+decoded/
+mod/
+framework/
+*.zip
+*.img
