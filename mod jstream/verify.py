@@ -10,11 +10,14 @@ def ids(path):
  s=subprocess.check_output([str(bt/'aapt'),'dump','resources',str(path)],text=True)
  return {i:t for i,_,t in re.findall(r'spec resource (0x[0-9a-f]+) ([^: ]+):([^:]+):',s)}
 old=pub(a);new=pub(b)
-assert len(old)==1041 and len(new)==1044 and all(new[i]==v for i,v in old.items())
+assert len(old)==1041 and len(new)==1046 and all(new[i]==v for i,v in old.items())
 oa=ids(base/'jstream.apk');ca=ids(apk)
 assert len(oa)==1041 and all(ca.get(k)==v for k,v in oa.items())
-assert set(ca)-set(oa)=={'0x7f0e008f','0x7f0e0090','0x7f0e0091'}
-print('PASS: all 1041 existing compiled resource IDs and names; exactly three new control IDs')
+added={k:ca[k] for k in set(ca)-set(oa)}
+assert all(k in added for k in ('0x7f0e008f','0x7f0e0090','0x7f0e0091','0x7f0a0134','0x7f0a0135'))
+assert all(k in {'0x7f0e008f','0x7f0e0090','0x7f0e0091'} or re.search(r'/(?:Shomer|shomer)',v) for k,v in added.items()),added
+assert ca['0x7f0a0134']=='style/ShomerLight' and ca['0x7f0a0135']=='style/ShomerDark'
+print('PASS: all 1041 existing compiled resource IDs and names; 3 new control IDs plus authored Shomer appearance resources')
 m0=E.parse(a/'AndroidManifest.xml').getroot();m1=E.parse(b/'AndroidManifest.xml').getroot()
 assert m0.get('package')=='com.android.cts.jstream' and m1.get('package')=='com.shomer.jstream'
 perm=lambda m:{p.get(A+'name') for p in m.findall('uses-permission')}
@@ -31,16 +34,16 @@ signature=m1.find('permission')
 assert signature.get(A+'name')=='com.shomer.jstream.PRIVATE_PLAYBACK' and signature.get(A+'protectionLevel')=='signature'
 badging=subprocess.check_output([str(bt/'aapt'),'dump','badging',str(apk)],text=True)
 assert "package: name='com.shomer.jstream' versionCode='38' versionName='2.1.7'" in badging
-assert "sdkVersion:'11'" in badging and "targetSdkVersion:'21'" in badging
+assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
 assert "launchable-activity: name='com.brochos.jstream.activity.HomeActivity'" in badging
 assert "uses-permission: name='com.android.vending.BILLING'" not in badging
 print('PASS: exact manifest/package/version and all permissions except unused Billing; private playback permission added')
 srv=next(x for x in m1.find('application').findall('service') if x.get(A+'name')=='com.brochos.jstream.streamer.Streamer')
 assert srv.get(A+'exported')=='false'
 print('PASS: private playback service')
-for p in ['res/raw/stations.json','res/raw/gtm_analytics','res/xml/allowed_media_browser_callers.xml','smali/com/brochos/jstream/streamer/MusicService.smali','smali/com/brochos/jstream/activity/PrefActivity.smali']:
+for p in ['res/raw/stations.json','res/raw/gtm_analytics','res/xml/allowed_media_browser_callers.xml','smali/com/brochos/jstream/streamer/MusicService.smali']:
  assert (a/p).read_bytes()==(b/p).read_bytes(),p
-print('PASS: vendor station data, ad analytics, media-browser caller whitelist and policy, and settings unchanged')
+print('PASS: vendor station data, ad analytics, media-browser caller whitelist and policy unchanged; Settings appearance validated independently')
 changed=[str(p.relative_to(a)) for p in a.rglob('*') if p.is_file() and (not (b/p.relative_to(a)).is_file() or p.read_bytes()!=(b/p.relative_to(a)).read_bytes())]
 assert not any('billing' in p.lower() or '/vending/' in p.lower() or '/iap/' in p.lower() for p in changed)
 print('PASS: no actual billing functions found or changed; unused legacy permission removed')

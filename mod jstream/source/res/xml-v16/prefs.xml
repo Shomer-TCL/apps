@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="Appearance"><ListPreference android:key="shomerTheme" android:title="Theme" android:summary="%s" android:entries="@array/shomer_theme_labels" android:entryValues="@array/shomer_theme_values" android:defaultValue="system" android:dialogTitle="Appearance" /></PreferenceCategory><PreferenceCategory android:title="General">
+        <CheckBoxPreference android:title="Resume after Calls" android:key="resumeCall" android:summary="Should we resume playback after you end the phone call?" android:defaultValue="true" />
+        <CheckBoxPreference android:title="Wifi-only Streaming" android:key="onlyWifi" android:summary="Only allow playback on wifi (no guarantees, though)" android:defaultValue="false" />
+        <ListPreference android:entries="@array/orientprefs" android:title="Orientation Lock" android:key="orientLock" android:defaultValue="0" android:entryValues="@array/orientprefsV" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="Advanced">
+        <CheckBoxPreference android:title="Use Native Streaming" android:key="useNative" android:summary="Uses the phone's native streaming which can sometimes solve issues" />
+        <Preference android:title="Force Database Update" android:key="lastUpdate" android:summary="@string/last_update_summary" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="About">
+        <Preference android:title="Disclaimer" android:key="disclaimer" android:summary="@string/disclaimer_summary" />
+        <Preference android:title="Version" android:key="version" />
+    </PreferenceCategory>
+</PreferenceScreen>

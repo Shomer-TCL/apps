@@ -20,5 +20,8 @@ java -jar apktool.jar d -f -o decoded -p ./framework jstream.apk
 cp -a decoded mod
 python3 "$src/modify.py"
 python3 "$src/finish.py"
+python3 "$src/modern.py"
+python3 "$src/verify-modern.py" "$work"
+python3 "$src/source-mirror.py" verify "$work/mod" "$src/source"
 java -jar apktool.jar b -p ./framework mod -o candidate-unsigned.apk
 python3 "$src/verify.py" "$work" "$bt"

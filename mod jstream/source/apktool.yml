@@ -1,0 +1,17 @@
+version: 3.0.3
+apkFileName: jstream.apk
+usesFramework:
+  ids:
+  - 1
+sdkInfo:
+  minSdkVersion: 21
+  targetSdkVersion: 21
+versionInfo:
+  versionCode: 38
+  versionName: 2.1.7
+resourcesInfo:
+  packageId: 127
+  packageName: com.brochos.jstream
+doNotCompress:
+- arsc
+- png

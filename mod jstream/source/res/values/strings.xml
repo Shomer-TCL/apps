@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="abc_action_bar_home_description">Navigate home</string>
+    <string name="abc_action_bar_home_description_format">%1$s, %2$s</string>
+    <string name="abc_action_bar_home_subtitle_description_format">%1$s, %2$s, %3$s</string>
+    <string name="abc_action_bar_up_description">Navigate up</string>
+    <string name="abc_action_menu_overflow_description">More options</string>
+    <string name="abc_action_mode_done">Done</string>
+    <string name="abc_activity_chooser_view_see_all">See all</string>
+    <string name="abc_activitychooserview_choose_application">Choose an app</string>
+    <string name="abc_capital_off">OFF</string>
+    <string name="abc_capital_on">ON</string>
+    <string name="abc_search_hint">Search…</string>
+    <string name="abc_searchview_description_clear">Clear query</string>
+    <string name="abc_searchview_description_query">Search query</string>
+    <string name="abc_searchview_description_search">Search</string>
+    <string name="abc_searchview_description_submit">Submit query</string>
+    <string name="abc_searchview_description_voice">Voice search</string>
+    <string name="abc_shareactionprovider_share_with">Share with</string>
+    <string name="abc_shareactionprovider_share_with_application">Share with %s</string>
+    <string name="abc_toolbar_collapse_description">Collapse</string>
+    <string name="common_google_play_services_unknown_issue">%1$s is having trouble with Google Play services. If the problem persists, please contact the developer for assistance.</string>
+    <string name="status_bar_notification_info_overflow">999+</string>
+    <string name="start_disc">"Please Note:
+
+- We take no responsibility for the content on any of the included streams. Use at your own risk.
+
+- Streaming consumes a lot of data. Make sure your plan supports such usage.
+
+- 3G, 4G or Wifi internet speeds are recommended for smooth playback.
+
+- Stations sometimes go down. We don't control them.
+
+- In some rare cases, you may need to enable low-level streaming (available in settings) to get the app to work.
+
+- If it still doesn't work, please contact us. We'll be glad to help.
+
+Are you sure you want to continue?"</string>
+    <string name="app_byline">Jewish Music Streaming</string>
+    <string name="app_desc">A Jewish Music Streaming App</string>
+    <string name="app_name">JStream</string>
+    <string name="auth_google_play_services_client_facebook_display_name">Facebook</string>
+    <string name="auth_google_play_services_client_google_display_name">Google</string>
+    <string name="b_favs">Favorites</string>
+    <string name="b_high_quality">High Quality</string>
+    <string name="b_radio_quality">Radio Quality</string>
+    <string name="contact_chooser">Contact Us Using:</string>
+    <string name="desc_fav">View Favorites</string>
+    <string name="desc_play">Play</string>
+    <string name="desc_play_stop">Play/Stop</string>
+    <string name="desc_select_station">Select a Station</string>
+    <string name="desc_setting_button">Settings</string>
+    <string name="disclaimer_summary">View the app disclaimers</string>
+    <string name="ellipsis">…</string>
+    <string name="grid_view">Grid View</string>
+    <string name="last_update_summary">Only need to press if we tell you to...</string>
+    <string name="list_view">List View</string>
+    <string name="nothing_to_play">Please select a station to play</string>
+    <string name="select_station">[Select a Station]</string>
+    <string name="status_buffering">Buffering</string>
+    <string name="status_paused_app">Paused for Other App</string>
+    <string name="status_paused_call">Paused for Call</string>
+    <string name="status_playing">Playing</string>
+    <string name="status_preparing">Preparing</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="tap_to_open">Tap to open JStream</string>
+    <string name="toast_wifi_only">Not connected to Wifi!</string>
+</resources>

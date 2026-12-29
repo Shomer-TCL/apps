@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:padding="@dimen/widget_margin" android:layout_width="match_parent" android:layout_height="match_parent"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <RelativeLayout android:orientation="horizontal" android:background="@drawable/simpleshape" android:padding="2.0dp" android:layout_width="match_parent" android:layout_height="match_parent">
+        <ImageButton android:id="@id/widgetPlay" android:background="@drawable/bg3" android:paddingLeft="7.0dp" android:paddingRight="7.0dp" android:layout_width="wrap_content" android:layout_height="match_parent" android:src="@drawable/play_widget" android:layout_centerVertical="true" android:contentDescription="@string/desc_play_stop" />
+        <ImageView android:id="@id/widgetSeparator" android:background="#666666" android:layout_width="2.0dp" android:layout_height="match_parent" android:layout_toRightOf="@id/widgetPlay" />
+        <LinearLayout android:gravity="center_vertical" android:orientation="vertical" android:id="@id/widgetTextContainer" android:background="@drawable/bg3" android:focusable="true" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_toRightOf="@id/widgetSeparator" android:layout_centerVertical="true">
+            <TextView android:textSize="20.0sp" android:layout_gravity="center" android:id="@id/widgetTextName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="2.0dp" android:text="@string/tap_to_open" />
+            <TextView android:textSize="14.0sp" android:layout_gravity="center" android:id="@id/widgetTextSong" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="2" />
+        </LinearLayout>
+    </RelativeLayout>
+</FrameLayout>

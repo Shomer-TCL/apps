@@ -65,8 +65,10 @@ def create(raw, aligned, signed, bt, out):
     if not a == b == c:
         raise ValueError('APK payload differs before/after alignment or disposable signing')
     certs = cmd(bt/'apksigner', 'verify', '--verbose', '--print-certs', signed)
-    cert = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$', certs, re.M)
-    if len(cert) != 1:
+    # Build Tools 37 emits V3.0 Signer; accept its exact format plus earlier tools.
+    cert = set(x.lower() for x in re.findall(
+        r'^(?:Signer #\d+|V[0-9.]+ Signer:) certificate SHA-256 digest: ([a-fA-F0-9]{64})$', certs, re.M))
+    if not re.search(r'^Number of signers: 1$',certs,re.M) or len(cert) != 1:
         raise ValueError('expected a single disposable signing certificate')
     package = []
     for p in (raw, aligned, signed):
@@ -74,6 +76,8 @@ def create(raw, aligned, signed, bt, out):
         first = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
         if not first:
             raise ValueError('cannot read manifest package/version')
+        assert "sdkVersion:'21'" in badging and "targetSdkVersion:'21'" in badging
+        assert 'application-debuggable' not in badging
         package.append(first.groups())
     if package != [('com.shomer.jstream','38','2.1.7')]*3:
         raise ValueError('unexpected package or version')
@@ -86,15 +90,15 @@ def create(raw, aligned, signed, bt, out):
         'source_git_sha': source,
         'workflow_run_id': os.environ['GITHUB_RUN_ID'],
         'workflow_run_attempt': os.environ['GITHUB_RUN_ATTEMPT'],
-        'package': package[0][0], 'version_code': 38, 'version_name': '2.1.7',
+        'package': package[0][0], 'version_code': 38, 'version_name': '2.1.7', 'min_sdk':21, 'target_sdk':21,
         'build_output_sha256': sha(raw),
         'aligned_unsigned_apk_sha256': sha(aligned),
         'disposable_test_signed_apk_sha256': sha(signed),
-        'disposable_test_certificate_sha256': cert[0].lower(),
+        'disposable_test_certificate_sha256': next(iter(cert)),
         'payload_sha256': payload(a),
         'payload_entry_count': len(a),
         'payload_algorithm': 'SHA-256 of compact ASCII JSON sorted [name, size, SHA-256] entry arrays; only v1 signature entries exempt; excludes signing blocks and alignment padding',
-        'offline_native_checks': {'result': 'PASS', 'api': 30, 'size': '240x320', 'densities': [120,160], 'synthetic_station_db_only': True, 'external_ipv4_ipv6_guest_egress_denied': True},
+        'offline_native_checks': {'result': 'PASS', 'api': 30, 'size': '240x320', 'densities': [120,160], 'synthetic_station_db_only': True, 'external_ipv4_ipv6_guest_egress_denied': True, 'themes':['Dark','Light','Follow system'], 'themes_persisted_and_system_transition_verified': True},
         'physical_device_test': False,
         'production_signing': False
     }

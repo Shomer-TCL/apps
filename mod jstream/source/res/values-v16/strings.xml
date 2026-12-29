@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start_disc">"Please Note:
+
+- We take no responsibility for the content on any of the included streams. Use at your own risk.
+
+- Streaming consumes a lot of data. Make sure your plan supports such usage.
+
+- 3G, 4G or Wifi internet speeds are recommended for smooth playback.
+
+- Stations sometimes go down. We don't control them.
+
+- In some rare cases, you may need to enable native streaming (available in settings) to get the app to work.
+
+- If it still doesn't work, please contact us. We'll be glad to help.
+
+Are you sure you want to continue?"</string>
+</resources>

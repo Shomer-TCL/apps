@@ -1,14 +1,14 @@
-import os, subprocess, time, xml.etree.ElementTree as ET
+import os, re, struct, subprocess, time, xml.etree.ElementTree as ET
 from pathlib import Path
 adb=[os.environ.get('ADB','adb'),'-s',os.environ.get('ANDROID_SERIAL','emulator-5560')]
 def call(*args,timeout=30):
  return subprocess.check_output(adb+list(args),text=True,timeout=timeout,stderr=subprocess.STDOUT)
 def key(code):
  call('shell','input','keyevent',code)
- time.sleep(.5)
+ time.sleep(.25)
 def tree():
- call('shell','uiautomator','dump','/sdcard/offline-ui.xml',timeout=45)
- return list(ET.fromstring(call('exec-out','cat','/sdcard/offline-ui.xml')).iter('node'))
+ call('shell','uiautomator','dump','/sdcard/offline-ui.xml',timeout=15)
+ return list(ET.fromstring(call('exec-out','cat','/sdcard/offline-ui.xml',timeout=10)).iter('node'))
 def printui(nodes):
  print('UI controls:',[(n.get('resource-id','').split('/')[-1],n.get('class','').split('.')[-1],n.get('focused'),n.get('selected')) for n in nodes if n.get('resource-id') or n.get('focused')=='true'],flush=True)
 def wait(pred,label,seconds=90):
@@ -30,20 +30,53 @@ def rid(name):
 def txt(name):
  return lambda n:n.get('text','').strip().lower()==name.lower()
 def has(nodes,f):return bool(matches(nodes,f))
-def focus_is(nodes,f):return any(f(n) and (n.get('focused')=='true' or n.get('selected')=='true') for n in nodes)
+def bounds(n):
+ m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',n.get('bounds',''))
+ return tuple(map(int,m.groups())) if m else None
+def center(n):
+ x=bounds(n)
+ return ((x[0]+x[2])/2,(x[1]+x[3])/2) if x else None
+def covers(outer,inner):
+ a,b=bounds(outer),bounds(inner)
+ return bool(a and b and a[0]<=b[0] and a[1]<=b[1] and a[2]>=b[2] and a[3]>=b[3])
+def focus_is(nodes,f):
+ for v in matches(nodes,f):
+  if v.get('focused')=='true' or v.get('selected')=='true':return True
+  # Native ListView/PopupMenu/Preference rows often focus a containing row,
+  # not its exact title TextView. Do not mistake the entire focused list for the row.
+  if any(x.get('selected')=='true' and x.get('package')==v.get('package')
+         and not x.get('class','').endswith(('ListView','RecyclerView','ScrollView','ViewPager'))
+         and covers(x,v) for x in nodes):return True
+ return False
 def focus(f,label,strict=False):
  def at_target(nodes):
   return any(f(v) and v.get('focused')=='true' for v in nodes) if strict else focus_is(nodes,f)
  n=tree()
  if at_target(n):
   print('PASS: exact focus/selection',label,flush=True);return
- # Only actual D-pad directions, never taps. Re-sample after each step.
- for direction in ['KEYCODE_DPAD_DOWN']*7+['KEYCODE_DPAD_UP']*7+['KEYCODE_DPAD_RIGHT']*6+['KEYCODE_DPAD_LEFT']*6+['KEYCODE_DPAD_DOWN']*5:
-  key(direction); n=tree()
+ visited=set(); deadline=time.monotonic()+60; steps=0
+ while steps<20 and time.monotonic()<deadline:
+  targets=matches(n,f)
+  focused=[v for v in n if v.get('focused')=='true']
+  selected=[v for v in n if v.get('selected')=='true']
+  candidates=focused+selected
+  cur=next((v for v in reversed(candidates) if center(v)),None)
+  dest=next((v for v in targets if center(v)),None)
+  directions=['DOWN','RIGHT','UP','LEFT']
+  if cur is not None and dest is not None:
+   x,y=center(cur);a,b=center(dest);dx,dy=a-x,b-y
+   horizontal='RIGHT' if dx>=0 else 'LEFT';vertical='DOWN' if dy>=0 else 'UP'
+   directions=([horizontal,vertical] if abs(dx)>abs(dy) else [vertical,horizontal])+directions
+  sig=tuple((v.get('resource-id'),v.get('class'),v.get('bounds'),v.get('focused'),v.get('selected')) for v in candidates)
+  direction=next((d for d in directions if (sig,d) not in visited),None)
+  if direction is None:break
+  visited.add((sig,direction));steps+=1
+  print('Dpad:',label,direction,[(v.get('resource-id','').split('/')[-1],v.get('class','').split('.')[-1],v.get('bounds')) for v in focused],flush=True)
+  key('KEYCODE_DPAD_'+direction);n=tree()
   if at_target(n):
    print('PASS: exact focus/selection',label,flush=True);return
  printui(n)
- raise AssertionError('cannot focus '+label)
+ raise AssertionError(f'cannot focus {label}, steps={steps}')
 # Android 11 may interpose its legacy target-SDK permission review and its
 # old-version warning before the app opens. Navigate only exact system-owned
 # controls via physical D-pad; do not click/toggle permission rows or use pm grant.
@@ -132,8 +165,72 @@ focus(rid('flipMenu'),'Home Menu');key('KEYCODE_DPAD_CENTER')
 wait(lambda n:has(n,txt('Settings')),'Home Settings menu item')
 focus(txt('Settings'),'Home Settings');key('KEYCODE_DPAD_CENTER')
 nodes=wait(lambda n:any(n.get('class','').endswith('ListView') for n in n),'Settings preference list')
-key('KEYCODE_DPAD_DOWN')
-printui(tree())
+def palette_is(mode):
+ data=subprocess.check_output(adb+['exec-out','screencap'],timeout=15)
+ if len(data)<12:return False
+ w,h,fmt=struct.unpack_from('<III',data)
+ if (w,h)!=(240,320) or fmt not in (1,2,3,5):raise AssertionError(f'unexpected raw display {w}x{h} format {fmt}')
+ channels=3 if fmt==3 else 4
+ size=w*h*channels
+ if len(data)-size not in (12,16):raise AssertionError('unexpected screencap header')
+ pixels=data[-size:]
+ # Compare background/card pixels only, never emit or persist screenshots.
+ rgb=bytes.fromhex('E2ECF7' if mode=='Light' else '0B0E13')
+ if fmt==5:rgb=rgb[::-1]
+ count=sum(pixels[i:i+3]==rgb for i in range(0,len(pixels),channels))
+ print('Exact appearance background match',mode,count,flush=True)
+ return count>=100
+def palette_wait(mode):
+ end=time.monotonic()+30
+ while time.monotonic()<end:
+  if palette_is(mode):return
+  time.sleep(1)
+ raise AssertionError('effective palette not observed '+mode)
+def setting_screen(n):
+ return has(n,txt('Theme')) and any(v.get('class','').endswith('ListView') for v in n)
+def select_theme(choice,expected):
+ focus(txt('Theme'),'Appearance Theme');key('KEYCODE_DPAD_CENTER')
+ wait(lambda n:all(has(n,txt(t)) for t in ('Light','Dark','Follow system')),'native appearance chooser')
+ focus(txt(choice),'Theme '+choice);key('KEYCODE_DPAD_CENTER')
+ wait(lambda n:setting_screen(n) and not all(has(n,txt(t)) for t in ('Light','Dark','Follow system')),'Settings returned after theme choice')
+ palette_wait(expected)
+ n=tree()
+ assert has(n,txt(choice)),f'persisted summary {choice} absent'
+ assert focus_is(n,txt('Theme')),'Theme row focus lost on recreation'
+ print('PASS: persisted appearance summary and restored native Theme focus',choice,flush=True)
+def open_settings():
+ focus(rid('flipMenu'),'Home Menu');key('KEYCODE_DPAD_CENTER')
+ wait(lambda n:has(n,txt('Settings')),'Home Settings menu item after reopen')
+ focus(txt('Settings'),'Home Settings');key('KEYCODE_DPAD_CENTER')
+ wait(setting_screen,'Settings preference list')
+# In the isolated guest, test explicit theme choices and actual system-night behavior.
+call('shell','cmd','uimode','night','no')
+select_theme('Dark','Dark')
+key('KEYCODE_BACK')
+wait(lambda n:has(n,rid('playButton')),'Home after Dark');palette_wait('Dark')
+# Reopen from force-stop to prove Dark persistence (only synthetic DB is present).
+call('shell','am','force-stop','com.shomer.jstream')
+call('shell','am','start','-W','-n','com.shomer.jstream/com.brochos.jstream.activity.HomeActivity')
+wait(lambda n:has(n,rid('playButton')),'Home reopened with explicit Dark');palette_wait('Dark')
+open_settings()
+select_theme('Light','Light')
+key('KEYCODE_BACK')
+wait(lambda n:has(n,rid('playButton')),'Home after Light');palette_wait('Light')
+open_settings()
+select_theme('Follow system','Light')
+call('shell','cmd','uimode','night','yes')
+wait(setting_screen,'Settings recreated under actual system dark mode');palette_wait('Dark')
+key('KEYCODE_BACK')
+wait(lambda n:has(n,rid('playButton')),'Home follows system Dark');palette_wait('Dark')
+call('shell','cmd','uimode','night','no')
+wait(lambda n:has(n,rid('playButton')),'Home recreated under actual system light mode');palette_wait('Light')
+open_settings()
+assert has(tree(),txt('Follow system')),'theme choice did not persist'
+focus(txt('Disclaimer'),'Settings Disclaimer');key('KEYCODE_DPAD_CENTER')
+wait(lambda n:has(n,txt('Okay')),'original read-only disclaimer dialog')
+focus(txt('Okay'),'Dismiss original disclaimer');key('KEYCODE_DPAD_CENTER')
+wait(lambda n:has(n,txt('Disclaimer')) and not has(n,txt('Okay')),'Settings after disclaimer')
 key('KEYCODE_BACK')
 wait(lambda n:has(n,rid('playButton')),'Back from Settings to Home')
+print('PASS: Dark, Light, Follow system, process reopen and actual system theme transitions',flush=True)
 print('PASS: navigation fixture completed with synthetic-only selection and no real station or media playback',flush=True)
