@@ -56,8 +56,18 @@ public final class Journey extends Instrumentation {
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"audio launched");awaitText(player,"Playing");check(snapshotPosition()>=16000,"legacy resume position imported");
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int before=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(800);int after=snapshotPosition();check(after>=before+18000,"physical +25 seconds seek");
-  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
-  ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
+  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);touchSeek(.45f);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
+  ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");
+  long audioSession=sessionId();dispatchNotificationAction("stop",audioSession-1);awaitText(player,"Playing");check(sessionId()==audioSession,"stale notification cannot stop selected media");
+  fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);awaitText(player,"Paused");int ringPosition=snapshotPosition();
+  fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);fakeCallState(android.telephony.TelephonyManager.CALL_STATE_IDLE);awaitText(player,"Playing");check(snapshotPosition()>=ringPosition-1500,"ignored/duplicate ringing resumes existing audio");
+  fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);awaitText(player,"Paused");fakeCallState(android.telephony.TelephonyManager.CALL_STATE_OFFHOOK);fakeCallState(android.telephony.TelephonyManager.CALL_STATE_IDLE);sleep(500);awaitText(player,"Paused");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(sessionId()==audioSession,"call pause preserves session and explicit user restart");
+  int beforeFailure=snapshotPosition();fakeFailure("timeout");awaitText(player,"Timed out");
+  target.stopService(new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.PlaybackService"));
+  long until=SystemClock.uptimeMillis()+4000;while(server()!=null&&SystemClock.uptimeMillis()<until)sleep(100);check(server()==null,"terminal service can disappear while retry remains visible");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(sessionId()!=audioSession&&snapshotPosition()>=beforeFailure-3000,"explicit retry restarts authorized media after service removal, preserving progress");
+  key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
   choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
   key(KeyEvent.KEYCODE_DPAD_RIGHT);long seekDeadline=SystemClock.uptimeMillis()+5000;while(snapshotPosition()<20000&&SystemClock.uptimeMillis()<seekDeadline)sleep(180);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek at "+videoPos);
   Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides title");assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
@@ -67,7 +77,10 @@ public final class Journey extends Instrumentation {
   heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,850,true);
   int held=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_UP);sleep(500);assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&Math.abs(snapshotPosition()-held)<3000,"paused landscape fullscreen keeps timeline");
   key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Paused");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");sameVideo(surface,media,session,held,false);assertPlayerLayout();
-  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");int playing=snapshotPosition();sleep(1300);check(snapshotPosition()>playing,"video continues along same timeline");key(KeyEvent.KEYCODE_BACK);sleep(400);
+  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");int playing=snapshotPosition();sleep(1300);check(snapshotPosition()>playing,"video continues along same timeline");
+  int duration=snapshotInt("duration");check(duration>10000,"synthetic clip length");serviceCommand("seek",duration-1500);awaitText(player,"Finished");
+  check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
+  key(KeyEvent.KEYCODE_BACK);sleep(400);
  }
  void checkWireBody()throws Exception{
   Class<?> provider=type("com.shomer.kolh.nativeui.Provider");Method body=provider.getDeclaredMethod("wireBody",String.class,Map.class);body.setAccessible(true);
@@ -166,6 +179,30 @@ public final class Journey extends Instrumentation {
   check(preview.getInt(player)<0,"hold preview cleared");
   if(cancel)check(Math.abs(snapshotPosition()-before)<6000,"canceled hold does not seek");
   else check(Math.abs(snapshotPosition()-target)<5000,"release commits exactly preview target, not an extra short jump");
+ }
+ void touchSeek(float fraction)throws Exception{
+  AtomicReference<android.graphics.Rect> ref=new AtomicReference<>();
+  runOnMainSync(()->{try{Field f=player.getClass().getDeclaredField("progress");f.setAccessible(true);View v=(View)f.get(player);android.graphics.Rect r=new android.graphics.Rect();if(!v.getGlobalVisibleRect(r))throw new IllegalStateException("seek bar hidden");ref.set(r);}catch(Exception e){throw new RuntimeException(e);}});
+  android.graphics.Rect rect=ref.get();float x=rect.left+rect.width()*fraction,y=rect.exactCenterY();long start=SystemClock.uptimeMillis();
+  MotionEvent down=MotionEvent.obtain(start,start,MotionEvent.ACTION_DOWN,x,y,0),up=MotionEvent.obtain(start,start+80,MotionEvent.ACTION_UP,x,y,0);
+  sendPointerSync(down);sendPointerSync(up);down.recycle();up.recycle();sleep(1000);int target=Math.round(snapshotInt("duration")*fraction);
+  check(Math.abs(snapshotPosition()-target)<5000,"original optional seek-bar touch selects requested position");
+ }
+ Object server()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field f=service.getDeclaredField("instance");f.setAccessible(true);return f.get(null);}
+ Object snapshot()throws Exception{Field f=type("com.shomer.kolh.nativeui.PlaybackService").getDeclaredField("snapshot");f.setAccessible(true);return f.get(null);}
+ int snapshotInt(String key)throws Exception{Object snap=snapshot();Field f=snap.getClass().getDeclaredField(key);f.setAccessible(true);return f.getInt(snap);}
+ boolean snapshotSeekable()throws Exception{Object snap=snapshot();Field f=snap.getClass().getDeclaredField("seekable");f.setAccessible(true);return f.getBoolean(snap);}
+ void serviceCommand(String action,int value)throws Exception{Method m=type("com.shomer.kolh.nativeui.PlaybackService").getDeclaredMethod("command",long.class,String.class,int.class);m.setAccessible(true);m.invoke(null,sessionId(),action,value);}
+ void dispatchNotificationAction(String action,long id){Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.PlaybackService").setAction(action).putExtra("session",id);target.startService(i);sleep(500);}
+ void fakeFailure(String value)throws Exception{
+  Object service=server();Field field=service.getClass().getDeclaredField("work");field.setAccessible(true);Handler h=(Handler)field.get(service);Method m=service.getClass().getDeclaredMethod("error",String.class);m.setAccessible(true);
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> failed=new AtomicReference<>();h.post(()->{try{m.invoke(service,value);}catch(Throwable e){failed.set(e);}finally{done.countDown();}});
+  check(done.await(5,java.util.concurrent.TimeUnit.SECONDS)&&failed.get()==null,"synthetic decoder timeout dispatched");
+ }
+ void fakeCallState(int value)throws Exception{
+  Object service=server();Field field=service.getClass().getDeclaredField("work");field.setAccessible(true);Handler h=(Handler)field.get(service);Method m=service.getClass().getDeclaredMethod("callState",int.class);m.setAccessible(true);
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> failed=new AtomicReference<>();h.post(()->{try{m.invoke(service,value);}catch(Throwable e){failed.set(e);}finally{done.countDown();}});
+  check(done.await(5,java.util.concurrent.TimeUnit.SECONDS)&&failed.get()==null,"synthetic call state dispatched");
  }
  Object playerSurface()throws Exception{Field f=player.getClass().getDeclaredField("surface");f.setAccessible(true);return f.get(player);}
  long sessionId()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field f=service.getDeclaredField("snapshot");f.setAccessible(true);Object snap=f.get(null);Field id=snap.getClass().getDeclaredField("id");id.setAccessible(true);return id.getLong(snap);}
