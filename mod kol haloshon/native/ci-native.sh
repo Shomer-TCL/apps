@@ -52,7 +52,7 @@ printf '%s  %s\n' f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633d
 mkdir "$base/work/host"
 javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
-grep -F 'PASS 50 synthetic provider contract checks' "$base/work/host-proof.txt"
+grep -F 'PASS 60 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
 # Build the test-only instrumentation APK from its separate source; this is never exported.
@@ -212,20 +212,20 @@ PY2
 # Host-only metadata diagnostic; source-generated SOAP bodies are fixed public queries.
 # Guest remains fenced throughout. No media URLs/files are requested or saved.
 mkdir -p "$base/wire"
-for op in GetFolderChildrenList SearchTopic SearchParasha GetLiveVideoListWithAccessCode2; do
+for op in GetFolderChildrenList FolderID FolderPath SearchParasha GetLiveVideoListWithAccessCode2-archive GetLiveVideoListWithAccessCode2-now GetNewLiveAudioList2-archive GetNewLiveAudioList2-now GetLiveAudioList2-now; do
   "$ADB" pull "/data/data/com.shomer.kolh.debug/files/wire-$op.xml" "$base/wire/wire-$op.xml"
 done
 fence
-timeout 125s python3 "$src/metadata-diagnostic.py" "$base/wire" | tee "$base/metadata-diagnostic.jsonl" || echo 'Metadata diagnostic did not complete; real provider unverified.'
+timeout 180s python3 "$src/metadata-diagnostic.py" "$base/wire" | tee "$base/metadata-diagnostic.jsonl" || echo 'Metadata diagnostic did not complete; real provider unverified.'
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.55-debug-unsigned-testing.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.56-debug-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-2.55-debug-unsigned-testing.apk'
+apk=out/'shomer-kol-native-2.56-debug-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.55','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':50,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.56','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':60,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3

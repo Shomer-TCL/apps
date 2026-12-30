@@ -52,9 +52,18 @@ public final class Journey extends Instrumentation {
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"audio launched");awaitText(player,"Playing");check(snapshotPosition()>=16000,"legacy resume position imported");
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int before=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(800);int after=snapshotPosition();check(after>=before+18000,"physical +25 seconds seek");
-  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
+  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
   ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
-  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Player options")&&!textExists(player,"Synthetic video"),"up hides controls");key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1500);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"down rotates video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");key(KeyEvent.KEYCODE_BACK);sleep(400);
+  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
+  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(900);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek");
+  Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides chrome");check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
+  heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,900,false);key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");sameVideo(surface,media,session,videoPos,true);
+  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int paused=snapshotPosition();
+  key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1500);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"down rotates video");sameVideo(surface,media,session,paused,false);assertPlayerLayout();
+  heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,850,true);
+  int held=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_UP);sleep(500);check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&Math.abs(snapshotPosition()-held)<3000,"paused landscape fullscreen keeps timeline");
+  key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Paused");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");sameVideo(surface,media,session,held,false);assertPlayerLayout();
+  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");int playing=snapshotPosition();sleep(1300);check(snapshotPosition()>playing,"video continues along same timeline");key(KeyEvent.KEYCODE_BACK);sleep(400);
  }
  void checkWireBody()throws Exception{
   Class<?> provider=type("com.shomer.kolh.nativeui.Provider");Method body=provider.getDeclaredMethod("wireBody",String.class,Map.class);body.setAccessible(true);
@@ -63,10 +72,12 @@ public final class Journey extends Instrumentation {
   check(encoded.contains("http://kol.kolhl.com/")&&encoded.contains("test &amp; value"),"legacy SOAP encoder escaped request");
   check(encoded.indexOf("TopicName")<encoded.indexOf("IncludeFiles")&&encoded.indexOf("ExactMatch")<encoded.indexOf("UseHebrew")&&encoded.indexOf("UseHebrew")<encoded.indexOf("SearchLanguage"),"legacy SOAP encoded exact field order");
   // Export only fixed, harmless synthetic metadata query bytes for the host diagnostic.
-  String[][] operations={{"GetFolderChildrenList","ParentID","0","OnlyVideo","0"},{"SearchTopic","TopicName","test","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},{"SearchParasha","UseHebrew","0","SearchLanguage","ALL"},{"GetLiveVideoListWithAccessCode2","Hozrim","1","English","1"}};
+  String[][] operations={{"GetFolderChildrenList","GetFolderChildrenList","ParentID","0","OnlyVideo","0"},{"FolderID","GetFolderChildrenList","ParentID","123456789","OnlyVideo","0"},{"FolderPath","GetFolderChildrenListByPath","ParentPath","__SHOMER_QA_PATH__","OnlyVideo","0"},{"SearchParasha","SearchParasha","UseHebrew","0","SearchLanguage","ALL"},
+    {"GetLiveVideoListWithAccessCode2-archive","GetLiveVideoListWithAccessCode2","Hozrim","1","English","1"},{"GetLiveVideoListWithAccessCode2-now","GetLiveVideoListWithAccessCode2","Hozrim","0","English","1"},
+    {"GetNewLiveAudioList2-archive","GetNewLiveAudioList2","Hozrim","1","English","1"},{"GetNewLiveAudioList2-now","GetNewLiveAudioList2","Hozrim","0","English","1"},{"GetLiveAudioList2-now","GetLiveAudioList2","Hozrim","0","English","1"}};
   for(String[] operation:operations){
-   Map<String,String> values=new LinkedHashMap<>();for(int i=1;i<operation.length;i+=2)values.put(operation[i],operation[i+1]);
-   byte[] bytes=(byte[])body.invoke(null,operation[0],values);
+   Map<String,String> values=new LinkedHashMap<>();for(int i=2;i<operation.length;i+=2)values.put(operation[i],operation[i+1]);
+   byte[] bytes=(byte[])body.invoke(null,operation[1],values);
    try(FileOutputStream out=new FileOutputStream(new File(target.getFilesDir(),"wire-"+operation[0]+".xml"))){out.write(bytes);}
   }
  }
@@ -103,7 +114,36 @@ public final class Journey extends Instrumentation {
  }
  void waitIdle(){waitForIdleSync();sleep(150);}
  void sleep(long ms){SystemClock.sleep(ms);}
- void key(int k){sendKeyDownUpSync(k);waitIdle();}
+ void key(int k){long down=SystemClock.uptimeMillis();sendKeySync(new KeyEvent(down,down,KeyEvent.ACTION_DOWN,k,0,0));sendKeySync(new KeyEvent(down,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,k,0,0));waitIdle();}
+ void heldSeek(int code,long hold,boolean cancel)throws Exception{
+  long when=SystemClock.uptimeMillis();int before=snapshotPosition();
+  sendKeySync(new KeyEvent(when,when,KeyEvent.ACTION_DOWN,code,0,0));sleep(hold);
+  Field preview=player.getClass().getDeclaredField("preview");preview.setAccessible(true);int target=preview.getInt(player);
+  check(target>=0,"hold preview active");check(Math.abs(snapshotPosition()-before)<5000,"hold does not repeatedly seek decoder");
+  check(code==KeyEvent.KEYCODE_DPAD_RIGHT?target>before+10000:target<before-10000,"hold accelerates in correct direction");
+  int flags=cancel?KeyEvent.FLAG_CANCELED:0;
+  sendKeySync(new KeyEvent(when,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,code,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,flags));sleep(800);
+  check(preview.getInt(player)<0,"hold preview cleared");
+  if(cancel)check(Math.abs(snapshotPosition()-before)<6000,"canceled hold does not seek");
+  else check(Math.abs(snapshotPosition()-target)<5000,"release commits exactly preview target, not an extra short jump");
+ }
+ Object playerSurface()throws Exception{Field f=player.getClass().getDeclaredField("surface");f.setAccessible(true);return f.get(player);}
+ long sessionId()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field f=service.getDeclaredField("snapshot");f.setAccessible(true);Object snap=f.get(null);Field id=snap.getClass().getDeclaredField("id");id.setAccessible(true);return id.getLong(snap);}
+ Object decoder()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field f=service.getDeclaredField("instance");f.setAccessible(true);Object actual=f.get(null);Field p=service.getDeclaredField("player");p.setAccessible(true);return p.get(actual);}
+ void assertPlayerLayout()throws Exception{
+  AtomicReference<Boolean> okay=new AtomicReference<>(false);
+  runOnMainSync(()->{try{Field f=player.getClass().getDeclaredField("bar");f.setAccessible(true);View bar=(View)f.get(player);Field c=player.getClass().getDeclaredField("controls");c.setAccessible(true);View controls=(View)c.get(player);
+    android.graphics.Rect rb=new android.graphics.Rect(),rc=new android.graphics.Rect();
+    okay.set(bar.getGlobalVisibleRect(rb)&&controls.getGlobalVisibleRect(rc)&&rb.height()>=bar.getHeight()-1&&rc.height()>=controls.getHeight()-1&&rb.height()>0&&rc.height()>0);
+   }catch(Exception e){throw new RuntimeException(e);}});
+  check(okay.get(),"complete controls and soft key bar visible in current layout");
+ }
+ void sameVideo(Object surface,Object media,long session,int before,boolean playing)throws Exception{
+  check(playerSurface()==surface&&decoder()==media&&sessionId()==session,"same surface decoder and live session across layout");
+  check(snapshotPosition()>=before-2000,"layout does not rewind timeline");
+  awaitText(player,playing?"Playing":"Paused");
+ }
+
  View root(Activity a){return a.getWindow().getDecorView();}
  boolean visibleText(View v,String label){if(v.getVisibility()!=View.VISIBLE)return false;if(v instanceof TextView&&((TextView)v).getText().toString().contains(label))return true;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)if(visibleText(((ViewGroup)v).getChildAt(i),label))return true;return false;}
  boolean textExists(Activity a,String label){AtomicReference<Boolean> r=new AtomicReference<>(false);runOnMainSync(()->r.set(visibleText(root(a),label)));return r.get();}

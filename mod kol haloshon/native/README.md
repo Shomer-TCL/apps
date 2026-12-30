@@ -120,3 +120,23 @@ and provides HTTP streaming and RTSP selection. The remote service may still rej
 the cloud network returned 403 to live metadata requests and a Cloudflare challenge for catalog
 metadata. No live media was retrieved, no challenge was bypassed, and physical provider parity
 is not established. This remains temporary separated debug-only QA.
+
+## Debug 2.56 physical-feedback changes
+The previous four duplicated handset screenshots are byte-identical to 2.54 screenshots; the
+four new 2.55 ones show a provider HTTP 500 for the Parasha category, an unnamed time-only
+live record, live playback failure, and live archive error. This version keeps one video surface
+and one MediaPlayer session across fullscreen/rotation; direct physical keys use matching
+device/downTime and window ownership. Left/Right tap steps 25 seconds; hold previews an
+accelerating bounded target and commits once on release, with no commit on cancellation.
+Options/Back remain physical, Up toggles fullscreen, Down rotates, and the compact five-way
+diamond is a visual guide rather than five focusable transport buttons. Live streams honestly
+disable seeking. The player also offers the original provider's alternate live protocol after a
+valid selection; no access code is bypassed and no arbitrary media URL/browser is added.
+
+The exact Parasha/Moadim category names can fall back to their existing provider search operation
+and exact bundled language catalog path. The acknowledged live archive metadata timeout is
+extended to a bounded 45 seconds; time-only provider records are not presented as named shiurim.
+The original APK's optional old audio list+WAV contract is preserved via an explicit selector.
+Host diagnostics traverse actual metadata paths, compare ID and path requests, and count named
+versus unnamed live records. No response payload, access code, media URL, or media is persisted or
+played in QA. Native testing remains fenced in both IP families; release_ready remains false.

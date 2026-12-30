@@ -16,6 +16,7 @@ public final class ProviderTest {
   Provider p=new Provider((m,a)->{ops.add(m);params.add(new LinkedHashMap<>(a));
    if(m.equals("GetFolderChildrenList"))throw new IOException("fixture failure");if(m.equals("GetFolderChildrenListByPath")||m.equals("GetFolderRowFromPath"))return parse("<Response>"+folder+"</Response>");
    if(m.equals("GetFilesForPath"))return parse("<GetFilesForPathResult><diffgr:diffgram xmlns:diffgr='urn:test'><NewDataSet>"+file+"</NewDataSet></diffgr:diffgram></GetFilesForPathResult>");
+   if(m.equals("GetLiveAudioList2"))return parse("<Result><string>Named;12345678901234567890.mp3;@@@@@@</string></Result>");
    if(m.startsWith("GetLive"))return parse("<GetLiveVideoListWithAccessCode2Result><string>Synthetic Live;qaVideo1234.mp4;1234</string><string>Open;qaVideo9999.mp4;@@@@@@</string></GetLiveVideoListWithAccessCode2Result>");
    if(m.equals("GetNewLiveAudioList2"))return parse("<Result><string>Replay;qa1234sample.mp3;@@@@@@</string></Result>");
    if(m.equals("SearchRabbi"))return parse("<NewDataSet><SearchRabbi><Folder>qa/path</Folder><FolderDesc>Folder description</FolderDesc><HebrewRavName>רב בדיקה</HebrewRavName><EnglishRavName>Example Rabbi</EnglishRavName><RavCode>1234</RavCode></SearchRabbi></NewDataSet>");
@@ -37,9 +38,20 @@ public final class ProviderTest {
   List<Provider.Live> live=p.live(true,false,false);expect(live.size()==2,"live selection");expect(live.get(0).locked()&&!live.get(0).accepts("wrong"),"wrong code denied");expect(live.get(1).accepts(""),"unguarded item");
   boolean denied=false;try{p.liveUri(live.get(0),"wrong");}catch(IOException e){denied=true;}expect(denied,"no media URI before code");expect(p.liveUri(live.get(0),"1234").startsWith("rtsp://www.kolhashiurim.com:1935/live/"),"native route after code only");
   expect(p.liveUri(live.get(0),"1234",true).equals("http://www.kolhashiurim.com:1935/live/qaVideo1234.mp4/Playlist.m3u8"),"source-defined HLS route");
+  expect(Provider.alternateLiveUri(p.liveUri(live.get(0),"1234",true)).equals(p.liveUri(live.get(0),"1234")),"same provider HLS to RTSP alternative");
+  expect(Provider.alternateLiveUri(p.liveUri(live.get(0),"1234")).equals(p.liveUri(live.get(0),"1234",true)),"same provider RTSP to HLS alternative");
+  expect(Provider.alternateLiveUri("https://example.com/live/test").isEmpty(),"deny unrelated alternate");
+  expect(Provider.unnamedLive("05:04 -")&&!Provider.unnamedLive("05:04 - Example Rabbi"),"time-only live placeholder");
+  expect(Provider.category("unknown","To search by Parshas Hashavua").equals("PARASHA"),"owner category label fallback");
+  expect(Provider.category("Hebrew|MoadeyShanaDir","other").equals("MOADIM"),"original category path fallback");
+  expect(Provider.savedCategoryPath("PARASHA","unknown","Hebrew / section").equals("Hebrew|ParashatHashavuaDir"),"exact known local language category");
+  expect(Provider.savedCategoryPath("MOADIM","unknown","unknown").isEmpty(),"no invented language scope");
   boolean deniedHls=false;try{p.liveUri(live.get(0),"wrong",true);}catch(IOException e){deniedHls=true;}expect(deniedHls,"HLS cannot bypass code");
   Provider.Live replay=p.live(false,true,true).get(0);expect(p.liveUri(replay,"").endsWith("1234/qa1234sample.mp3"),"archived audio route and ID");
   expect(params.get(params.size()-1).get("Hozrim").equals("1"),"replay mode");expect(params.get(params.size()-1).get("English").equals("0"),"Hebrew live titles");
+  Provider.Live legacy=p.live(false,false,false,true).get(0);
+  expect(ops.get(ops.size()-1).equals("GetLiveAudioList2"),"original legacy audio list method");
+  expect(p.liveUri(legacy,"").equals("http://api.kolhalashon.com/mp3/live/12345678901234567890_001.wav"),"exact old live WAV route");
   for(String url:Arrays.asList("http://example.com/a","file:///tmp/a","javascript:foo","http://api.kolhalashon.com@evil.test/a","https://api.kolhalashon.com:9999/a"))expect(!Provider.trusted(url),"deny unrelated route");
   expect(Provider.xml("<&\"'").equals("&lt;&amp;&quot;&apos;"),"escape search input");boolean fault=false;try{parse("<soap:Fault><faultstring>server unavailable</faultstring></soap:Fault>");}catch(IOException x){fault=true;}expect(fault,"SOAP fault distinct from empty");
   expect(parse("<Response/>").rows.isEmpty(),"empty results");

@@ -167,11 +167,18 @@ public final class PlayerActivity extends Activity {
     private void options(){
         PlaybackService.Snapshot ss=PlaybackService.snapshot;java.util.List<String> items=new java.util.ArrayList<>();java.util.List<Runnable> actions=new java.util.ArrayList<>();
         items.add(t("Play / Pause","נגן / השהה"));actions.add(()->act("toggle",0));
+        String alternate=expected.live?Provider.alternateLiveUri(expected.source):"";
+        if(!alternate.isEmpty()){items.add(t("Switch live connection","החלף חיבור חי"));actions.add(()->switchLive(alternate));}
         if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
         if(expected.video){items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
         items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.seekable?clock(ss.duration):"")).setPositiveButton(t("OK","אישור"),null).show());
         items.add(t("Stop and return","עצור וחזור"));actions.add(this::exitPlayer);
         new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Player options","אפשרויות נגן")).setItems(items.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton(t("Back","חזור"),null).show();
+    }
+    private void switchLive(String alternate){
+        if(!expected.live||!alternate.equals(Provider.alternateLiveUri(expected.source)))return;
+        Intent i=new Intent(this,PlaybackService.class).putExtra("source",alternate).putExtra("key",expected.key).putExtra("title",expected.title).putExtra("subtitle",expected.subtitle).putExtra("video",expected.video).putExtra("live",true).putExtra("local",false);
+        try{expected=PlaybackService.Spec.get(i);id=0;cancelPress();if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);showOverlay(t("Connecting…","מתחבר…"));renderState();}catch(Exception e){Toast.makeText(this,t("Connection unavailable","החיבור אינו זמין"),Toast.LENGTH_SHORT).show();}
     }
     private void seekDialog(){
         EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT);edit.setHint("mm:ss");

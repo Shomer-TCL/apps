@@ -90,6 +90,7 @@ final class Provider {
         String route=SOAP;
         for(int redirects=0;redirects<2;redirects++){
         HttpURLConnection c=connection(route);
+        if(method.startsWith("GetLive")||method.equals("GetNewLiveAudioList2"))c.setReadTimeout(45000);
         try{
             c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml");
             c.setRequestProperty("SOAPAction",NAMESPACE+method);c.setRequestProperty("User-Agent","kSOAP/2.0");c.setRequestProperty("Connection","close");c.setFixedLengthStreamingMode(bytes.length);
@@ -104,7 +105,7 @@ final class Provider {
             }
             if(status!=200)throw new IOException("Provider HTTP "+status);
             String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Provider returned an error page");
-            try(InputStream input=bounded(c.getInputStream(),16L*1024*1024)){return parse(input);}
+            try(InputStream input=bounded(c.getInputStream(),(method.startsWith("GetLive")||method.equals("GetNewLiveAudioList2"))?32L*1024*1024:16L*1024*1024)){return parse(input);}
         }finally{c.disconnect();}}
         throw new IOException("Provider redirect unavailable");
     }
@@ -139,6 +140,20 @@ final class Provider {
     static String folderName(FolderData d,boolean he){return he?first(d.PromptDesc,d.PromptDescEnglish,d.Prompt):first(d.PromptDescEnglish,d.PromptDesc,d.Prompt);}
     static String name(FileData d,boolean he){return he?first(d.Name,d.Name_English,"Kol Halashon"):first(d.Name_English,d.Name,"Kol Halashon");}
     static String appendPath(String a,String b){return a==null||a.isEmpty()?b:a+" / "+b;}
+    static String category(String path,String title){
+        String p=path==null?"":path.toLowerCase(Locale.ROOT),t=title==null?"":title.toLowerCase(Locale.ROOT);
+        if(p.endsWith("parashathashavuadir")||t.equals("to search by parshas hashavua")||t.equals("search according to parsha"))return "PARASHA";
+        if(p.endsWith("moadeyshanadir")||t.equals("search by moadim"))return "MOADIM";
+        return "";
+    }
+    static String savedCategoryPath(String category,String path,String desc){
+        String scope=first(path,desc);String first=scope.split("[|/]",2)[0].trim();
+        for(String language:Arrays.asList("Hebrew","English","Idish","Franch","Spanish","OtherLang")){
+            if(first.equalsIgnoreCase(language)||desc!=null&&desc.toLowerCase(Locale.ROOT).startsWith(language.toLowerCase(Locale.ROOT)+" /"))
+                return language+"|"+(category.equals("PARASHA")?"ParashatHashavuaDir":"MoadeyShanaDir");
+        }
+        return "";
+    }
     List<FolderData> folders(int id,String path,String parent,boolean video,boolean he)throws Exception{
         Response r;try{r=soap("GetFolderChildrenList",args("ParentID",String.valueOf(id),"OnlyVideo",video?"1":"0"));}catch(Exception e){if(path==null||path.isEmpty())throw e;r=new Response();}
         if(r.rows.isEmpty()&&path!=null&&!path.isEmpty())r=soap("GetFolderChildrenListByPath",args("ParentPath",path,"OnlyVideo",video?"1":"0"));
@@ -178,15 +193,27 @@ final class Provider {
         for(FileData f:files.values())if(!used.contains(f.FileName)){Hit h=new Hit();h.file=f;h.title=f.Title;h.rabbi=name(f,he);h.description=f.PathDesc;hits.add(h);}
         return hits;
     }
-    static class Live {String id,title;private String code;boolean video,replay;
+    static class Live {String id,title;private String code;boolean video,replay,legacyAudio;
         boolean locked(){return code!=null&&!code.isEmpty()&&!code.equals("@@@@@@");}
         boolean accepts(String input){return !locked()||code.equals(input);}
     }
-    List<Live> live(boolean video,boolean replay,boolean he)throws Exception{
-        Response res=soap(video?"GetLiveVideoListWithAccessCode2":"GetNewLiveAudioList2",args("Hozrim",replay?"1":"0","English",he?"0":"1"));
+    List<Live> live(boolean video,boolean replay,boolean he)throws Exception{return live(video,replay,he,false);}
+    List<Live> live(boolean video,boolean replay,boolean he,boolean legacyAudio)throws Exception{
+        Response res=soap(video?"GetLiveVideoListWithAccessCode2":legacyAudio?"GetLiveAudioList2":"GetNewLiveAudioList2",args("Hozrim",replay?"1":"0","English",he?"0":"1"));
         List<Live> out=new ArrayList<>();
-        for(String row:res.live){String[] fields=row.split(";",-1);if(fields.length<2||fields[1].isEmpty())continue;Live x=new Live();x.title=fields[0];x.id=fields[1];x.code=fields.length>2?fields[2]:null;x.video=video;x.replay=replay;out.add(x);}
+        for(String row:res.live){String[] fields=row.split(";",-1);if(fields.length<2||fields[1].isEmpty())continue;Live x=new Live();x.title=fields[0];x.id=fields[1];x.code=fields.length>2?fields[2]:null;x.video=video;x.replay=replay;x.legacyAudio=!video&&legacyAudio;out.add(x);}
         return out;
+    }
+    static boolean unnamedLive(String title){return title==null||title.trim().isEmpty()||title.trim().matches("[0-9]{1,2}:[0-9]{2}\\s*[-–—]?\\s*");}
+    static String alternateLiveUri(String source){
+        try{
+            URI u=new URI(source);
+            if(!trusted(source)||!"www.kolhashiurim.com".equalsIgnoreCase(u.getHost())||u.getPort()!=1935||u.getRawQuery()!=null||u.getRawFragment()!=null)return "";
+            String path=u.getRawPath();if(path==null||!(path.startsWith("/live/")||path.startsWith("/LiveAudio/")))return "";
+            if("rtsp".equalsIgnoreCase(u.getScheme())&&!path.endsWith("/Playlist.m3u8"))return "http://www.kolhashiurim.com:1935"+path+"/Playlist.m3u8";
+            if("http".equalsIgnoreCase(u.getScheme())&&path.endsWith("/Playlist.m3u8"))return "rtsp://www.kolhashiurim.com:1935"+path.substring(0,path.length()-"/Playlist.m3u8".length());
+        }catch(Exception ignored){}
+        return "";
     }
     private static String textGet(String route)throws Exception{
         HttpURLConnection c=connection(route);
@@ -206,7 +233,14 @@ final class Provider {
     String liveUri(Live x,String accessCode)throws Exception{return liveUri(x,accessCode,false);}
     String liveUri(Live x,String accessCode,boolean hls)throws Exception{
         if(!x.accepts(accessCode))throw new IOException("invalid access code");
-        String id=x.id;if(id.length()<4)throw new IOException("invalid live record");
+        String id=x.id;if(id.length()<4||unnamedLive(x.title))throw new IOException("No named live broadcast");
+        if(x.legacyAudio){
+            // The original legacy audio client constructed the WAV name for this older service.
+            if(id.length()<20)throw new IOException("Invalid legacy audio record");
+            String old=id.substring(0,20)+"_001.wav";
+            String uri=API+"mp3/live/"+(x.replay?encode(old.substring(0,4))+"/":"")+encode(old);
+            if(!trusted(uri))throw new IOException("unrecognized media route");return uri;
+        }
         String rav=id.substring(0,4);
         if(x.video&&!x.replay)rav=id.substring(id.length()-4);
         if(!x.video){int i=0;while(i<id.length()-4&&!Character.isDigit(id.charAt(i)))i++;rav=i+4<id.length()?id.substring(i,i+4):"0000";}

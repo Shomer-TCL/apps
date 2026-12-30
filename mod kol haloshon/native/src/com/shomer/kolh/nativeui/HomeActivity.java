@@ -63,7 +63,7 @@ public final class HomeActivity extends Activity {
         if(curr()==s)render();s.future=io.submit(()->{
             try{List<Row> result=work.call();main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=result;
                 if(result.isEmpty())s.rows=new ArrayList<>(Collections.singletonList(row("empty",t("No items found","לא נמצאו פריטים"),t("Retry or go back","נסה שוב או חזור"),s.refresh)));if(curr()==s)render();
-            });}catch(Exception e){main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Retry","נסה שוב"):t("Check connection • Retry","בדוק חיבור • נסה שוב")),s.refresh)));if(curr()==s)render();});}
+            });}catch(Exception e){main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Retry","נסה שוב"):(e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Check connection • Retry","בדוק חיבור • נסה שוב"))),s.refresh)));if(curr()==s)render();});}
         });
     }
     private final class Adapter extends BaseAdapter{
@@ -151,13 +151,21 @@ public final class HomeActivity extends Activity {
     }
     private void browse(int parent,String path,String desc,String title,int level){
         Screen s=new Screen("folders",title);s.filter=true;s.subtitle=desc;s.refresh=()->{boolean video=videoOnly;boolean lang=he;load(s,()->{
-            List<Row> rows=new ArrayList<>();List<FolderData> folders;
+            List<Row> rows=new ArrayList<>();List<FolderData> folders;String category=Provider.category(path,title);
             try{folders=provider.folders(parent,path,desc,video,lang);}catch(Exception error){
-                folders=catalog.folders(parent,path,desc,video,lang);if(folders.isEmpty())throw error;
+                folders=catalog.folders(parent,path,desc,video,lang);
+                if(folders.isEmpty()&&!category.isEmpty()){
+                    String alias=Provider.savedCategoryPath(category,path,desc);
+                    if(!alias.isEmpty())folders=catalog.folders(parent,alias,desc,video,lang);
+                }
+                if(folders.isEmpty()&&category.isEmpty())throw error;
+                if(!category.isEmpty())rows.add(categorySearch(category));
                 rows.add(row("cached",t("Saved folder catalog","מאגר תיקיות שמור"),t("Online list unavailable • Retry","הרשימה המקוונת אינה זמינה • נסה שוב"),s.refresh));
             }
             if(folders.isEmpty()){
                 folders=catalog.folders(parent,path,desc,video,lang);
+                if(folders.isEmpty()&&!category.isEmpty()){String alias=Provider.savedCategoryPath(category,path,desc);if(!alias.isEmpty())folders=catalog.folders(parent,alias,desc,video,lang);}
+                if(!category.isEmpty()&&rows.isEmpty())rows.add(categorySearch(category));
                 if(!folders.isEmpty())rows.add(row("cached",t("Saved folder catalog","מאגר תיקיות שמור"),t("Online list empty • Retry","הרשימה המקוונת ריקה • נסה שוב"),s.refresh));
             }
             for(FolderData f:folders){
@@ -167,6 +175,10 @@ public final class HomeActivity extends Activity {
                 if(level>1)r.bookmark=()->saveBookmark(f.Path,new BookmarkItem(f,null));rows.add(r);
             }return rows;
         });};push(s);s.refresh.run();
+    }
+    private Row categorySearch(String category){
+        String label=category.equals("PARASHA")?t("Search current Parasha","חיפוש פרשת השבוע"):t("Search Moadim","חיפוש מועדי השנה");
+        return row("category-search",label,t("Provider search • alternate route","חיפוש במאגר המקוון"),()->search(category,label,"",false,false));
     }
     private void openFolder(FolderData f,int level){if(Boolean.TRUE.equals(f.TreeEdge))fileList(f.Path,f.PathDesc,Provider.folderName(f,he));else browse(f.TreeID,f.Path,f.PathDesc,Provider.folderName(f,he),level);}
     private void fileList(String path,String desc,String title){
@@ -243,19 +255,20 @@ public final class HomeActivity extends Activity {
     private <T>void busy(Screen source,Callable<T> job,Result<T> result){
         if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));io.execute(()->{try{T value=job.call();main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)notice(t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
     }
-    private boolean liveVideo=true,liveReplay=false;
+    private boolean liveVideo=true,liveReplay=false,legacyAudio=false;
     private void liveMenu(){Screen s=new Screen("live",t("Live shiurim","שיעורים חיים"));liveMenuRows(s);push(s);}
     private void liveMenuRows(Screen s){s.rows=new ArrayList<>();
         s.rows.add(row("format",t("Format","סוג"),liveVideo?t("Video","וידאו"):t("Audio","אודיו"),()->{liveVideo=!liveVideo;liveMenuRows(s);render();}));
         s.rows.add(row("mode",t("Mode","מצב"),liveReplay?t("Archive / Replay","מאגר"):t("Live now","חיים"),()->{liveReplay=!liveReplay;liveMenuRows(s);render();}));
         s.rows.add(row("select",t("Select shiur","בחר שיעור"),"",this::liveList));
-        if(!liveReplay)s.rows.add(row("transport",t("Live connection","חיבור חי"),liveHls()?t("HTTP streaming","הזרמת HTTP"):t("Legacy RTSP","RTSP ישן"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("liveHls",!liveHls()).apply();liveMenuRows(s);render();}));
+        if(!liveVideo)s.rows.add(row("audio-source",t("Audio source","מקור אודיו"),legacyAudio?t("Legacy audio","אודיו ישן"):t("Current audio","אודיו נוכחי"),()->{legacyAudio=!legacyAudio;liveMenuRows(s);render();}));
+        if(!liveReplay&&(!legacyAudio||liveVideo))s.rows.add(row("transport",t("Live connection","חיבור חי"),liveHls()?t("HTTP streaming","הזרמת HTTP"):t("Legacy RTSP","RTSP ישן"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("liveHls",!liveHls()).apply();liveMenuRows(s);render();}));
     }
     private void liveList(){
-        boolean v=liveVideo,replay=liveReplay,lang=he;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
-            List<Row> rows=new ArrayList<>();for(Provider.Live x:provider.live(v,replay,lang))rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו")),()->{
+        boolean v=liveVideo,replay=liveReplay,lang=he,oldAudio=legacyAudio;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
+            List<Row> rows=new ArrayList<>();for(Provider.Live x:provider.live(v,replay,lang,oldAudio)){if(Provider.unnamedLive(x.title))continue;rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו")),()->{
                 if(x.locked())input(t("Enter access code","קוד גישה"),"",true,code->{if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}playLive(x,code);});else playLive(x,"");
-            }));return rows;
+            }));}if(rows.isEmpty())rows.add(row("none",t("No named broadcasts available","אין שידורים מזוהים"),t("Refresh list","רענן רשימה"),s.refresh));return rows;
         });push(s);s.refresh.run();
     }
     private void bookmarks(String group){
