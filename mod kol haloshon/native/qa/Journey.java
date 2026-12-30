@@ -50,25 +50,26 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_F1);choose(home,"Video only");awaitText(home,"Synthetic lecture");check(!adapterTitle(home,"Synthetic audio-only folder"),"video-only excludes hydrated audio folder");
   key(KeyEvent.KEYCODE_F1);choose(home,"Show audio & video");awaitText(home,"Synthetic audio-only folder");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Live shiurim");check(!adapterTitle(home,"Audio source")&&adapterTitle(home,"Live connection"),"retired audio source absent, both transports retained");choose(home,"Mode");check(!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Audio source"),"current audio replay mode retained");choose(home,"Select shiur");awaitText(home,"Synthetic audio replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Live shiurim");check(!adapterTitle(home,"Audio source")&&!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Live video quality"),"obsolete live routes removed and no audio quality clutter");choose(home,"Mode");check(!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Audio source")&&!adapterTitle(home,"Live video quality"),"current audio replay mode retained");choose(home,"Select shiur");awaitText(home,"Synthetic audio replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Select shiur");awaitText(home,"Synthetic audio alias");ActivityMonitor am=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio alias");player=waitForMonitorWithTimeout(am,10000);check(player!=null,"current audio alias selected through native menu");
   long audioDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<audioDeadline)sleep(100);check(server()!=null,"fenced audio service started");sleep(400);
-  Object audioService=server();Field audioSpec=audioService.getClass().getDeclaredField("spec");audioSpec.setAccessible(true);Object audio=audioSpec.get(audioService);check(audio!=null,"current audio selection has session spec");
+  Object audioService=server();Field audioSpec=audioService.getClass().getDeclaredField("spec");audioSpec.setAccessible(true);Object audio=audioSpec.get(audioService);check(audio!=null,"current audio selection has session spec");Field audSource=audio.getClass().getDeclaredField("source");audSource.setAccessible(true);check(audSource.get(audio).equals("https://streaming.kolhalashon.com/LiveAudio/khl4321/playlist.m3u8"),"native audio starts exact proven HTTPS path");
   Method audioDiag=audioService.getClass().getDeclaredMethod("diagnosticReason",audio.getClass(),String.class,String.class,String.class);audioDiag.setAccessible(true);
-  String audioValue=(String)audioDiag.invoke(null,audio,"io","prepare callback","MediaPlayer 1/-1004");check(audioValue.equals("io|HTTP / alias / prepare callback / MediaPlayer 1/-1004"),"audio diagnostic shares redacted failure detail");
+  String audioValue=(String)audioDiag.invoke(null,audio,"io","prepare callback","MediaPlayer 1/-1004");check(audioValue.equals("io|HTTPS HLS / alias / prepare callback / MediaPlayer 1/-1004"),"audio diagnostic shares redacted failure detail");
   fakeFailure(audioValue);awaitText(player,"Connection error");Method audioDetails=player.getClass().getDeclaredMethod("errorDetails",String.class);audioDetails.setAccessible(true);String audioDisplayed=(String)audioDetails.invoke(player,audioValue);check(audioDisplayed.contains("MediaPlayer 1/-1004")&&!audioDisplayed.contains("~khl4321"),"audio Details exposes code but not ID");
-  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Format");choose(home,"Select shiur");awaitText(home,"Synthetic video alias");ActivityMonitor lm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  checkHostedFallback(false);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Format");check(adapterTitle(home,"Live video quality")&&target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==0,"video quality defaults low");choose(home,"Live video quality");check(target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==1,"quality auto selectable");choose(home,"Live video quality");check(target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==2,"higher quality selectable");choose(home,"Live video quality");check(target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==0,"low selectable again");choose(home,"Live video quality");choose(home,"Select shiur");awaitText(home,"Synthetic video alias");ActivityMonitor lm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic video alias");player=waitForMonitorWithTimeout(lm,10000);check(player!=null,"live video alias selected through native menu");
   long liveDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<liveDeadline)sleep(100);check(server()!=null,"fenced live service started");sleep(400);
   Object liveService=server();Field liveSpec=liveService.getClass().getDeclaredField("spec");liveSpec.setAccessible(true);
-  Object selected=liveSpec.get(liveService);check(selected!=null,"live selection has session spec");
+  Object selected=liveSpec.get(liveService);check(selected!=null,"live selection has session spec");Field vidSource=selected.getClass().getDeclaredField("source");vidSource.setAccessible(true);check(vidSource.get(selected).equals("https://streaming.kolhalashon.com/live/khl1234/playlist.m3u8"),"native video starts exact proven HTTPS path");
   Method diagnostic=liveService.getClass().getDeclaredMethod("diagnosticReason",selected.getClass(),String.class,String.class,String.class);diagnostic.setAccessible(true);
   String diagnosticValue=(String)diagnostic.invoke(null,selected,"io","prepare callback","MediaPlayer 1/-1004");
-  check(diagnosticValue.equals("io|HTTP / alias / prepare callback / MediaPlayer 1/-1004"),"live diagnostic redacts alias value and identifies native error");
-  fakeFailure(diagnosticValue);awaitText(player,"Connection error");Method details=player.getClass().getDeclaredMethod("errorDetails",String.class);details.setAccessible(true);String displayed=(String)details.invoke(player,diagnosticValue);check(displayed.contains("Connection error")&&displayed.contains("MediaPlayer 1/-1004")&&!displayed.contains("~khl1234"),"visible Details text contains classified redacted native failure");key(KeyEvent.KEYCODE_BACK);
-  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  check(diagnosticValue.equals("io|HTTPS HLS / alias / prepare callback / MediaPlayer 1/-1004"),"live diagnostic redacts alias value and identifies native error");
+  fakeFailure(diagnosticValue);awaitText(player,"Connection error");Method details=player.getClass().getDeclaredMethod("errorDetails",String.class);details.setAccessible(true);String displayed=(String)details.invoke(player,diagnosticValue);check(displayed.contains("Connection error")&&displayed.contains("MediaPlayer 1/-1004")&&!displayed.contains("~khl1234"),"visible Details text contains classified redacted native failure");
+  checkHostedFallback(true);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  checkHlsDecoder("audio");checkHlsDecoder("video");
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
@@ -99,6 +100,79 @@ public final class Journey extends Instrumentation {
   int duration=snapshotInt("duration");check(duration>10000,"synthetic clip length");serviceCommand("seek",duration-1500);awaitText(player,"Finished");
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
+ }
+ boolean clickDialogItem(String text){
+  try{for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
+    android.view.accessibility.AccessibilityNodeInfo node=window.getRoot();if(node==null)continue;
+    for(android.view.accessibility.AccessibilityNodeInfo child:node.findAccessibilityNodeInfosByText(text)){
+      android.view.accessibility.AccessibilityNodeInfo n=child;
+      for(int d=0;d<4&&n!=null;d++,n=n.getParent())if(n.isClickable()&&n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))return true;
+    }
+  }}catch(Exception ignored){}return false;
+ }
+ void checkHostedFallback(boolean video)throws Exception{
+  String title=video?"Synthetic video alias":"Synthetic audio alias";
+  ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.HostedPlayerActivity",null,false);
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");
+  check(currentDialogTitle("Open hosted player"),"working hosted fallback offered after native failure");
+  if(!clickDialogItem("Open hosted player"))throw new AssertionError("hosted fallback row unavailable");
+  Activity h=waitForMonitorWithTimeout(monitor,10000);check(h!=null,"hosted fallback opens from exact native selection");
+  String address=h.getIntent().getStringExtra("page");check(address!=null&&address.startsWith("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=")&&address.endsWith((video?"&FileType=Video":"")+"&Live=true"),"exact original hosted page selection");
+  check(textExists(h,"Options")&&textExists(h,"Play/Pause")&&textExists(h,"Back"),"hosted keypad footer");
+  Field w=h.getClass().getDeclaredField("web");w.setAccessible(true);android.webkit.WebView web=(android.webkit.WebView)w.get(h);check(web!=null,"real WebView exists");
+  AtomicReference<Boolean> safeSettings=new AtomicReference<>(false);runOnMainSync(()->safeSettings.set(!web.getSettings().getAllowFileAccess()&&!web.getSettings().getAllowContentAccess()&&!web.getSettings().getJavaScriptCanOpenWindowsAutomatically()));check(safeSettings.get(),"hosted secure WebView settings");
+  // Offline local HTML fixture, use genuine silent WAV in a Blob to exercise play and seek.
+  sleep(500);Field failed=h.getClass().getDeclaredField("pageFailed");failed.setAccessible(true);
+  String html="<html><body><"+(video?"video":"audio")+" id='m' controls></"+(video?"video":"audio")+"><script>var n=8000*60,b=new ArrayBuffer(44+n*2),v=new DataView(b);function txt(p,s){for(var i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))}txt(0,'RIFF');v.setUint32(4,36+n*2,true);txt(8,'WAVE');txt(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);txt(36,'data');v.setUint32(40,n*2,true);document.getElementById('m').src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));</script></body></html>";
+  runOnMainSync(()->{try{web.stopLoading();failed.setBoolean(h,false);web.loadDataWithBaseURL("https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx",html,"text/html","UTF-8","https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx");}catch(Exception ex){throw new RuntimeException(ex);}});
+  long deadline=SystemClock.uptimeMillis()+12000;while(SystemClock.uptimeMillis()<deadline&&!webValue(web,"!!(document.getElementById('m')&&document.getElementById('m').readyState>=2)").equals("true"))sleep(150);
+  check(webValue(web,"!!(document.getElementById('m')&&document.getElementById('m').readyState>=2)").equals("true"),"synthetic hosted HTML media ready");
+  Method canScript=h.getClass().getDeclaredMethod("canScript");canScript.setAccessible(true);AtomicReference<Boolean> can=new AtomicReference<>(false);
+  runOnMainSync(()->{try{failed.setBoolean(h,false);can.set((Boolean)canScript.invoke(h));}catch(Exception e){throw new RuntimeException(e);}});
+  check(can.get(),"synthetic hosted document has canonical player origin");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);deadline=SystemClock.uptimeMillis()+5000;String afterPlay="";
+  while(SystemClock.uptimeMillis()<deadline){afterPlay=webValue(web,"document.getElementById('m').paused");if(afterPlay.equals("false"))break;sleep(150);}
+  check(afterPlay.equals("false"),"hosted OK genuinely plays; paused="+afterPlay+" ready="+webValue(web,"document.getElementById('m').readyState")+" error="+webValue(web,"document.getElementById('m').error?document.getElementById('m').error.code:0"));
+
+  key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(400);check(webValue(web,"document.getElementById('m').paused").equals("true"),"hosted OK genuinely pauses");
+  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(500);check(Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"))>=24,"hosted right seeks actual HTML media");
+  key(KeyEvent.KEYCODE_5);sleep(500);double at=Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"));check(at>=28&&at<=32,"hosted digit seeks to actual midpoint");
+  if(video){key(KeyEvent.KEYCODE_DPAD_UP);sleep(350);check(!textExists(h,title),"hosted full screen");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);check(w.get(h)==web,"hosted rotation preserves WebView");check(Math.abs(Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"))-at)<2,"hosted fullscreen/rotation preserves position");key(KeyEvent.KEYCODE_DPAD_UP);key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(500);}
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Hosted player options");check(textExists(h,"Options"),"hosted options keeps footer");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(500);
+  check(h.isFinishing()||h.isDestroyed(),"hosted Back closes playback");sleep(250);
+ }
+ String webValue(android.webkit.WebView web,String script)throws Exception{
+  java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);AtomicReference<String> value=new AtomicReference<>("");
+  runOnMainSync(()->web.evaluateJavascript(script,r->{value.set(r);latch.countDown();}));latch.await(4,java.util.concurrent.TimeUnit.SECONDS);return value.get();
+ }
+ // Test-only loopback HLS server. It serves only locally generated fixtures; production
+ // code never accepts an arbitrary host or loopback route.
+ void checkHlsDecoder(String format)throws Exception{
+  File folder=new File("/sdcard/Download/KolHlsQA/"+format);
+  check(new File(folder,"playlist.m3u8").isFile(),"local HLS fixture "+format);
+  java.net.ServerSocket listener=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"));
+  java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean(false);
+  Thread worker=new Thread(()->{while(!closed.get())try(java.net.Socket sock=listener.accept()){
+   sock.setSoTimeout(2000);BufferedReader in=new BufferedReader(new InputStreamReader(sock.getInputStream(),"US-ASCII"));
+   String request=in.readLine();if(request==null)continue;String[] words=request.split(" ");String name=words.length>1?words[1].replaceFirst("^/",""):"";
+   for(int count=0;count<64;count++){String h=in.readLine();if(h==null||h.isEmpty())break;}
+   if(!name.matches("(?:playlist\\.m3u8|seg[0-9]{3}\\.(?:ts|aac))"))continue;File f=new File(folder,name);if(!f.isFile())continue;
+   OutputStream out=sock.getOutputStream();String mime=name.endsWith(".m3u8")?"application/vnd.apple.mpegurl":name.endsWith(".aac")?"audio/aac":"video/mp2t";
+   out.write(("HTTP/1.1 200 OK\r\nContent-Type: "+mime+"\r\nContent-Length: "+f.length()+"\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+   try(InputStream body=new FileInputStream(f)){byte[] buffer=new byte[8192];for(int n;(n=body.read(buffer))>0;)out.write(buffer,0,n);}out.flush();
+  }catch(Exception ignored){if(closed.get())return;}},"synthetic-loopback-hls");worker.setDaemon(true);worker.start();
+  java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(1);AtomicReference<android.media.MediaPlayer> decoder=new AtomicReference<>();AtomicReference<String> err=new AtomicReference<>("");
+  try{
+   runOnMainSync(()->{try{android.media.MediaPlayer m=new android.media.MediaPlayer();decoder.set(m);m.setVolume(0,0);
+     m.setOnErrorListener((p,what,extra)->{err.set(what+"/"+extra);ready.countDown();return true;});
+     m.setOnPreparedListener(p->{p.start();ready.countDown();});
+     m.setDataSource("http://127.0.0.1:"+listener.getLocalPort()+"/playlist.m3u8");m.prepareAsync();
+    }catch(Exception e){err.set(e.getClass().getSimpleName());ready.countDown();}});
+   check(ready.await(18,java.util.concurrent.TimeUnit.SECONDS)&&err.get().isEmpty(),"native Android HLS "+format+" decoder prepared: "+err.get());
+   AtomicReference<Boolean> playing=new AtomicReference<>(false);long limit=SystemClock.uptimeMillis()+5000;
+   while(SystemClock.uptimeMillis()<limit&&!playing.get()&&err.get().isEmpty()){sleep(250);runOnMainSync(()->{try{android.media.MediaPlayer m=decoder.get();playing.set(m.isPlaying()&&m.getCurrentPosition()>0&&(!format.equals("video")||m.getVideoWidth()>0));}catch(Exception ignored){}});}
+   check(playing.get(),"native Android HLS "+format+" decoder advances actual synthetic stream: "+err.get());
+  }finally{runOnMainSync(()->{if(decoder.get()!=null)decoder.get().release();});closed.set(true);listener.close();worker.join(1500);}
  }
  void checkWireBody()throws Exception{
   Class<?> provider=type("com.shomer.kolh.nativeui.Provider");Method body=provider.getDeclaredMethod("wireBody",String.class,Map.class);body.setAccessible(true);

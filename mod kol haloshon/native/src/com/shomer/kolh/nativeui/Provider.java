@@ -66,6 +66,7 @@ final class Provider {
             public int read(byte[] buff,int off,int len)throws IOException{int n=super.read(buff,off,len);add(n);return n;}};
     }
     static boolean trusted(String value) {
+        if(LiveHls.allowed(value))return true;
         try{URI u=new URI(value);String host=u.getHost(),scheme=u.getScheme();
             return host!=null && u.getUserInfo()==null && scheme!=null && HOSTS.contains(host.toLowerCase(Locale.ROOT)) &&
                     (scheme.equalsIgnoreCase("https")||scheme.equalsIgnoreCase("http")||scheme.equalsIgnoreCase("rtsp")) &&
@@ -218,16 +219,6 @@ final class Provider {
         return out;
     }
     static boolean unnamedLive(String title){return title==null||title.trim().isEmpty()||title.trim().matches("[0-9]{1,2}:[0-9]{2}\\s*[-–—]?\\s*");}
-    static String alternateLiveUri(String source){
-        try{
-            URI u=new URI(source);
-            if(!trusted(source)||!"www.kolhashiurim.com".equalsIgnoreCase(u.getHost())||u.getPort()!=1935||u.getRawQuery()!=null||u.getRawFragment()!=null)return "";
-            String path=u.getRawPath();if(path==null||!(path.startsWith("/live/")||path.startsWith("/LiveAudio/")))return "";
-            if("rtsp".equalsIgnoreCase(u.getScheme())&&!path.endsWith("/Playlist.m3u8"))return "http://www.kolhashiurim.com:1935"+path+"/Playlist.m3u8";
-            if("http".equalsIgnoreCase(u.getScheme())&&path.endsWith("/Playlist.m3u8"))return "rtsp://www.kolhashiurim.com:1935"+path.substring(0,path.length()-"/Playlist.m3u8".length());
-        }catch(Exception ignored){}
-        return "";
-    }
     private static String textGet(String route)throws Exception{
         for(int attempt=0;attempt<2;attempt++){
             HttpURLConnection c=connection(route);
@@ -266,20 +257,34 @@ final class Provider {
         String value=resolver.resolve("https://api.kolhalashon.com/iPhone/GetMediaURL.aspx?FileID="+escapedId+"&FileType="+(video?"video":"audio"));
         if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
     }
-    // Uses only the direct provider routes already present in the authorized APK. A protected
-    // selection is admitted only after its original code check; this is not a bypass or open URL player.
-    String liveUri(Live x,String accessCode)throws Exception{return liveUri(x,accessCode,false);}
-    String liveUri(Live x,String accessCode,boolean hls)throws Exception{
+    // Verified current live route from the user's actual hosted audio/video diagnostics.
+    // Locked or unfamiliar catalog IDs retain the original provider player.
+    String liveUri(Live x,String accessCode)throws Exception{
         if(!x.accepts(accessCode))throw new IOException("invalid access code");
-        String id=x.id;if(id.length()<4||unnamedLive(x.title))throw new IOException("No named live broadcast");
-        // Current service now returns archive FileIDs (numeric), not old filenames.
-        // Apply code admission above before any resolver network request.
-        if(x.replay&&id.matches("[0-9]+"))return resolveMedia(encode(id),x.video);
+        String id=x.id;if(id==null||id.length()<4||unnamedLive(x.title))throw new IOException("No named live broadcast");
+        if(!x.replay){if(x.locked())throw new IOException("protected live selection uses provider player");return LiveHls.master(id,x.video);}
+        // Existing replay behavior deliberately unchanged.
+        if(id.matches("[0-9]+"))return resolveMedia(encode(id),x.video);
         String rav=id.substring(0,4);
-        if(x.video&&!x.replay)rav=id.substring(id.length()-4);
         if(!x.video){int i=0;while(i<id.length()-4&&!Character.isDigit(id.charAt(i)))i++;rav=i+4<id.length()?id.substring(i,i+4):"0000";}
-        String uri=x.replay?(x.video?"http://mp4.kolhashiurim.com/live/"+encode(rav)+"/"+encode(id.replace(".mp3",".mp4")):"http://www.kolhashiurim.com/MP3/live/"+encode(rav)+"/"+encode(id)):
-            (hls?"http":"rtsp")+"://www.kolhashiurim.com:1935/"+(x.video?"live/":"LiveAudio/")+encode(id.replace(".mp3",".mp4"))+(hls?"/Playlist.m3u8":"");
-        if(!trusted(uri))throw new IOException("unrecognized media route");return uri;
+        String uri=x.video?"http://mp4.kolhashiurim.com/live/"+encode(rav)+"/"+encode(id.replace(".mp3",".mp4")):"http://www.kolhashiurim.com/MP3/live/"+encode(rav)+"/"+encode(id);
+        if(!trusted(uri))throw new IOException("unrecognized replay route");return uri;
+    }
+    // Quality preference is conditional on a regular, same-stream master manifest.
+    // This is a normal user-initiated request to the confirmed provider HTTPS URL;
+    // never fabricate browser headers or follow cross-origin redirects.
+    LiveHls.Choice liveVideoChoice(String master,int quality){
+        if(quality==LiveHls.AUTO||!LiveHls.allowed(master))return LiveHls.Choice.adaptive(master);
+        HttpURLConnection c=null;
+        try{
+            c=connection(master);c.setConnectTimeout(3500);c.setReadTimeout(4000);c.setRequestProperty("Accept","application/vnd.apple.mpegurl, application/x-mpegURL, */*");
+            int code=c.getResponseCode();
+            if(code==401||code==403)return new LiveHls.Choice(null,"blocked");
+            if(code!=200)return LiveHls.Choice.adaptive(master);
+            try(InputStream in=bounded(c.getInputStream(),131072);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buf=new byte[2048];for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);
+                return LiveHls.choose(master,out.toString("UTF-8"),quality);
+            }
+        }catch(Exception ignored){return LiveHls.Choice.adaptive(master);}finally{if(c!=null)c.disconnect();}
     }
 }

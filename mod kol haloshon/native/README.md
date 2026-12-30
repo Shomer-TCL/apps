@@ -159,3 +159,29 @@ URLs, or access codes. No playback URL was changed: both current direct stream
 paths remain unverified, and current authorized playback needs the provider's
 supported resolver. The separate archive, offline playback, and download
 features are preserved.
+
+## Production 0.1.1: corrected live playback
+
+The previous direct-live HTTP/RTSP routes are retired. Handset diagnostics from
+the provider's original hosted player (2.63–2.65) confirmed that public current
+broadcasts selected with the observed `~khlXXXX` alias shape use HTTPS HLS on
+`streaming.kolhalashon.com`: video `/live/{id}/playlist.m3u8` and audio
+`/LiveAudio/{id}/playlist.m3u8`, where the ID is the selected alias without the
+leading tilde. The video segments were TS and the audio segments AAC. Both
+hosted playback formats reached media ready state 4 without media errors.
+This supersedes the earlier direct-live route description above.
+
+The native player now uses these exact transport and case conventions, not
+the failed port-1935 routes. Protected items retain the original admission
+check and hosted route. Unsupported alias shapes and rejected native requests
+can use the original dedicated hosted player; native failures expose that
+fallback in Options. No generic URL entry is added. Archive and replay
+resolver behavior is unchanged. The optional video quality preference is Low
+by default, with Automatic and High; explicit variant selection is limited to
+compatible independently playable same-stream variants from the provider's
+master manifest, otherwise the platform uses adaptive selection. No browser
+credentials, tokens or invented headers are used by native playback.
+
+Offline Android testing uses generated synthetic HLS audio/video and does not
+retrieve actual broadcasts. Native playback against the live provider and its
+availability of independent bitrate variants still require handset acceptance.

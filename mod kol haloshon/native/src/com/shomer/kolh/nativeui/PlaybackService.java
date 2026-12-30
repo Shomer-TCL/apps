@@ -22,12 +22,12 @@ public final class PlaybackService extends Service {
     static boolean hasActiveSession(){return snapshot.id!=0&&snapshot.state!=State.STOPPED&&snapshot.state!=State.COMPLETED;}
     enum State { LOADING, PLAYING, PAUSED, ERROR, COMPLETED, STOPPED }
     static final class Spec {
-        String source,key,title,subtitle;boolean video,live,local;
+        String source,key,title,subtitle,quality;boolean video,live,local;
         static Spec get(Intent i)throws IOException{
             Spec s=new Spec();s.source=i.getStringExtra("source");s.key=i.getStringExtra("key");s.title=i.getStringExtra("title");s.subtitle=i.getStringExtra("subtitle");
-            s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);
+            s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);String q=i.getStringExtra("quality");s.quality="low".equals(q)||"high".equals(q)?q:"adaptive";
             if(s.source==null||s.key==null||s.key.isEmpty()||s.key.length()>4096||s.title==null||s.title.length()>16384||s.subtitle==null||s.subtitle.length()>16384)throw new IOException("invalid playback selection");
-            if(s.local){if(!LegacyStore.localFile(new File(s.source))||s.live)throw new IOException("invalid download");}else if(!Provider.trusted(s.source))throw new IOException("unrecognized source");
+            if(s.local){if(!LegacyStore.localFile(new File(s.source))||s.live)throw new IOException("invalid download");}else if(s.live){if(!LiveHls.matches(s.source,s.key,s.video))throw new IOException("unrecognized live source");}else if(!Provider.trusted(s.source))throw new IOException("unrecognized source");
             return s;
         }
         String display(){return subtitle.isEmpty()?title:subtitle+", "+title;}
@@ -155,8 +155,8 @@ public final class PlaybackService extends Service {
     }
     static String diagnosticReason(Spec request,String reason,String stage,String code){
         if(request==null||!request.live||request.local)return reason;
-        String transport=request.source.startsWith("rtsp:")?"RTSP":"HTTP";
-        return reason+"|"+transport+" / "+(request.key.matches("~khl[0-9]+")?"alias":"legacy")+" / "+stage+" / "+code;
+        String transport=LiveHls.allowed(request.source)?"HTTPS HLS":"HTTP";
+        return reason+"|"+transport+" / "+(LiveHls.supported(request.key)?"alias":"other")+" / "+stage+" / "+code;
     }
     private boolean matches(MediaPlayer p,long g){return !destroyed&&p==player&&g==generation;}
     private void error(){error("playback");}

@@ -23,3 +23,16 @@ Scope: exact original 2.53 APK SHA-256 `1a95cf2a48667d5a1c4e39b61fa41ffabe84362d
 - Cloud access to exact GetMediaURL and AndroidKhlDb.sqlite GET/HEAD is challenged (403). Direct archive download HEAD likewise returned 403. Do not treat this as confirmed real handset playback or catalog failure. The provider's public service-description GET also returned 403; no challenge bypass attempted.
 
 Regression: 79 host provider contracts pass; native and QA source compiles against Android 11 platform. New instrumented journey tests the video-only folder filter, empty daily feed → explicitly labeled archive fallback, asynchronous query cache invalidation, and direct-download MIME/error-document checks. Instrumented execution to be run in final integration. Metadata diagnostic exports original kSOAP serialization for each expanded operation; no guest networking.
+
+### 0.1.1 live transport correction
+
+Actual handset diagnostics 2.63–2.65 identified the current provider host,
+path capitalization, HLS playlist format and selected-alias transformation.
+See the production 0.1.1 section in README.md. The obsolete current-live
+transport choices and retired legacy audio catalog are removed; archive and
+replay contracts remain intact. The original dedicated hosted player remains
+a fallback and handles protected selections after the existing code check.
+No private identifiers, authorization values or raw user diagnostics are
+committed. Synthetic playback validates the native player independently of
+provider network availability; actual native live playback remains a device
+acceptance criterion.

@@ -59,6 +59,7 @@ def patch_manifest(raw):
     require(pool.count(OLD)==1,"missing original package")
     label=len(pool);pool.append(LABEL)
     fore=len(pool);pool.append("android.permission.FOREGROUND_SERVICE")
+    hosted=len(pool);pool.append(PREFIX+"HostedPlayerActivity")
     changes=original.index("configChanges")
     config_attr=None
     for c in entries:
@@ -102,6 +103,11 @@ def patch_manifest(raw):
                 elif old==names[2]:
                     setvalue(by["configChanges"],0xfa0)
                     attrs=[a for a in attrs if original[u32(a,4)]!="theme"]
+                    ha=[bytearray(a) for a in attrs]
+                    for a in ha:
+                        if original[u32(a,4)]=="name":setvalue(a,hosted,3,hosted)
+                    out.append(setattrs(c,ha))
+                    out.append(struct.pack("<HHI",0x103,16,24)+c[8:16]+c[16:24])
                 c=setattrs(c,attrs)
             elif tag=="intent-filter" and component==names[3]:
                 # Remove the obsolete externally callable service action. Service is internal
@@ -138,7 +144,7 @@ def main():
     require(hashlib.sha256(a.base.read_bytes()).hexdigest()==BASE_SHA,"wrong authorized baseline")
     native=a.dex.read_bytes();classes=descriptors(native)
     require(len(classes)>=20 and len(classes)==len(set(classes)) and all(x.startswith("Lcom/shomer/kolh/nativeui/") or x=="Lcom/android/tools/r8/annotations/LambdaMethod;" for x in classes),"unexpected native class or leaked compile-only stub")
-    for name in ("HomeActivity","PlayerActivity","PlaybackService"):
+    for name in ("HomeActivity","PlayerActivity","HostedPlayerActivity","PlaybackService"):
         require("Lcom/shomer/kolh/nativeui/"+name+";" in classes,"missing entry point "+name)
     with zipfile.ZipFile(a.base) as original:
         entries=original.namelist();require(len(entries)==len(set(entries)) and "classes2.dex" not in entries,"unexpected baseline inventory")

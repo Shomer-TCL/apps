@@ -50,9 +50,9 @@ test -f "$platform"
 curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar -o "$base/work/kxml2.jar"
 printf '%s  %s\n' f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2 "$base/work/kxml2.jar" | sha256sum -c
 mkdir "$base/work/host"
-javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
+javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/src/com/shomer/kolh/nativeui/LiveHls.java" "$src/src/com/shomer/kolh/nativeui/HostedRoute.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
-grep -F 'PASS 80 synthetic provider contract checks' "$base/work/host-proof.txt"
+grep -F 'PASS 87 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
 # Build the test-only instrumentation APK from its separate source; this is never exported.
@@ -174,7 +174,25 @@ fence
 # fixture using the same disposable test signing key. Never publish it.
 bash "$src/qa/debug-reference.sh" "$base" "$base/work/original.apk" "$platform" "$bt" "$base/work/apktool.jar" "$base/local-test.jks" https://github.com/Shomer-TCL/apps.git
 "$ADB" install -g "$base/debug-reference.apk"
-"$ADB" install -g "$base/native-test.apk"
+# Rebuild exact previously shipped 0.1.0 unsigned payload with disposable signer
+# to verify an actual in-place stable upgrade, not just side-by-side.
+oldsrc="$base/work/old-stable-source"; git init -q "$oldsrc"
+git -C "$oldsrc" fetch --depth 1 https://github.com/Shomer-TCL/apps.git cab9e4a13b036f6c075cf2e6508edf9c8a6520ba
+git -C "$oldsrc" checkout -q --detach FETCH_HEAD
+test "$(git -C "$oldsrc" rev-parse HEAD)" = cab9e4a13b036f6c075cf2e6508edf9c8a6520ba
+bash "$oldsrc/mod kol haloshon/native/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/old-stable-build" "$base/work/apktool.jar"
+printf '%s  %s\n' 3ffe61dcf565a44d54d5cd1c885b94e1ac28c4eb8c942d16851e2a9f9c4bc205 "$base/work/old-stable-build/native-unsigned.apk" | sha256sum -c
+"$bt/zipalign" -f 4 "$base/work/old-stable-build/native-unsigned.apk" "$base/old-stable-aligned.apk"
+"$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/old-stable-test.apk" "$base/old-stable-aligned.apk"
+"$ADB" install -g "$base/old-stable-test.apk"
+"$ADB" shell dumpsys package com.shomer.kolh | grep -F 'versionCode=1 '
+"$ADB" shell 'mkdir -p /data/data/com.shomer.kolh/files /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon; echo stable-private > /data/data/com.shomer.kolh/files/upgrade-sentinel; echo stable-public > /sdcard/Music/KolHalashon/.upgrade.txt; echo stable-public > /sdcard/Movies/KolHalashon/.upgrade.txt'
+uid_before=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh | tr -d '\r')
+"$ADB" install -r -g "$base/native-test.apk"
+"$ADB" shell dumpsys package com.shomer.kolh | grep -F 'versionCode=2 '
+test "$uid_before" = "$("$ADB" shell stat -c %u /data/data/com.shomer.kolh | tr -d '\r')"
+"$ADB" shell cat /data/data/com.shomer.kolh/files/upgrade-sentinel | grep -Fx stable-private
+echo "PASS: stable 0.1.0 to 0.1.1 in-place update preserved UID and data."
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
 "$ADB" shell pm path com.shomer.kolh.debug | grep -F package:
 "$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon.debug /sdcard/Movies/KolHalashon.debug; echo debug-sentinel > /sdcard/Music/KolHalashon.debug/debug.txt; echo debug-sentinel > /sdcard/Movies/KolHalashon.debug/debug.txt'
@@ -189,6 +207,29 @@ ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -t 9
 "$ADB" shell "mkdir -p '/sdcard/Music/KolHalashon/Audio QA' '/sdcard/Movies/KolHalashon/Video QA'"
 "$ADB" push "$base/synthetic.mp3" '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3'
 "$ADB" push "$base/synthetic.mp4" '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4'
+# Actual native HLS decoder test on guest loopback, with only locally generated
+# silence and a plain color (no remote media). Raw AAC includes HLS timestamp ID3.
+mkdir -p "$base/hls/audio" "$base/hls/video"
+ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -f lavfi -i anullsrc=r=44100:cl=mono -t 14 -c:v libx264 -profile:v baseline -g 30 -keyint_min 30 -sc_threshold 0 -pix_fmt yuv420p -c:a aac -b:a 48k -f hls -hls_time 2 -hls_list_size 0 -hls_segment_filename "$base/hls/video/seg%03d.ts" "$base/hls/video/playlist.m3u8"
+ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 14 -c:a aac -b:a 48k -f segment -segment_time 2 -segment_format adts -segment_list_type m3u8 -segment_list "$base/hls/audio/playlist.m3u8" "$base/hls/audio/seg%03d.aac"
+python3 - "$base/hls/audio" <<'PYHLS'
+import struct,sys
+from pathlib import Path
+root=Path(sys.argv[1]);moment=0.0;duration=0.0
+def ss(n):return bytes(((n>>21)&127,(n>>14)&127,(n>>7)&127,n&127))
+playlist=root/'playlist.m3u8';lines=playlist.read_text().splitlines()
+for line in lines:
+ if line.startswith('#EXTINF:'):duration=float(line.split(':',1)[1].split(',')[0])
+ elif line.endswith('.aac'):
+  file=root/Path(line).name; payload=b'com.apple.streaming.transportStreamTimestamp\0'+struct.pack('>Q',round(moment*90000))
+  frame=b'PRIV'+ss(len(payload))+b'\0\0'+payload
+  file.write_bytes(b'ID3\x04\x00\x00'+ss(len(frame))+frame+file.read_bytes());moment+=duration
+playlist.write_text('\n'.join(Path(line).name if line.endswith('.aac') else line for line in lines)+'\n')
+PYHLS
+"$ADB" shell mkdir -p /sdcard/Download/KolHlsQA/audio /sdcard/Download/KolHlsQA/video
+"$ADB" push "$base/hls/audio/." /sdcard/Download/KolHlsQA/audio/
+"$ADB" push "$base/hls/video/." /sdcard/Download/KolHlsQA/video/
+
 for mode in seed journey resume; do
   fence
   "$ADB" shell am force-stop com.shomer.kolh
@@ -219,7 +260,10 @@ for op in GetFolderChildrenList FolderID FolderPath SearchParasha SearchTopic-He
   "$ADB" pull "/data/data/com.shomer.kolh/files/wire-$op.xml" "$base/wire/wire-$op.xml"
 done
 fence
-echo "Production identity conversion: external provider diagnostics intentionally not repeated; guest remains fenced."
+"$ADB" shell cat /data/data/com.shomer.kolh/files/upgrade-sentinel | grep -Fx stable-private
+"$ADB" shell cat /sdcard/Music/KolHalashon/.upgrade.txt | grep -Fx stable-public
+"$ADB" shell cat /sdcard/Movies/KolHalashon/.upgrade.txt | grep -Fx stable-public
+echo "Production identity update: guest remains fenced."
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
 cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-0.1.1-production-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
@@ -228,7 +272,7 @@ from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
 apk=out/'shomer-kol-native-0.1.1-production-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'0.1.1','package':'com.shomer.kolh','debug_side_by_side_verified':True,'version_code':2,'legacy_dex_resources_preserved':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':80,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'0.1.1','package':'com.shomer.kolh','debug_side_by_side_verified':True,'stable_upgrade_verified':True,'version_code':2,'legacy_dex_resources_preserved':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':87,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3

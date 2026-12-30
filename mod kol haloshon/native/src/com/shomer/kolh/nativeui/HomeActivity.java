@@ -334,7 +334,7 @@ public final class HomeActivity extends Activity {
         s.rows.add(row("format",t("Format","סוג"),liveVideo?t("Video","וידאו"):t("Audio","אודיו"),()->{liveVideo=!liveVideo;liveMenuRows(s);render();}));
         s.rows.add(row("mode",t("Mode","מצב"),liveReplay?t("Archive / Replay","מאגר"):t("Live now","חיים"),()->{liveReplay=!liveReplay;liveMenuRows(s);render();}));
         s.rows.add(row("select",t("Select shiur","בחר שיעור"),"",this::liveList));
-        if(!liveReplay)s.rows.add(row("transport",t("Live connection","חיבור חי"),liveHls()?t("HTTP streaming","הזרמת HTTP"):t("Legacy RTSP","RTSP ישן"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("liveHls",!liveHls()).apply();liveMenuRows(s);render();}));
+        if(!liveReplay&&liveVideo)s.rows.add(row("quality",t("Live video quality","איכות וידאו חי"),qualityLabel(),()->{getSharedPreferences("ShomerNative",0).edit().putInt("liveVideoQuality",(liveQuality()+1)%3).apply();liveMenuRows(s);render();}));
     }
     private void liveList(){
         boolean v=liveVideo,replay=liveReplay,lang=he;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
@@ -413,11 +413,24 @@ public final class HomeActivity extends Activity {
     }
     private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,nativeMediaRoute(),false),uri->launch(uri,f.FileName,title,name,video,false,false),mediaIo);}
     private boolean nativeMediaRoute(){return getSharedPreferences("ShomerNative",0).getBoolean("nativeArchiveRoute",true);}
-    private boolean liveHls(){return getSharedPreferences("ShomerNative",0).getBoolean("liveHls",true);}
-    private void playLive(Provider.Live x,String code){Screen s=curr();boolean hls=liveHls();busy(s,()->provider.liveUri(x,code,hls),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false),mediaIo);}
+    private int liveQuality(){int mode=getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",LiveHls.LOW);return mode>=0&&mode<=2?mode:LiveHls.LOW;}
+    private String qualityLabel(){int q=liveQuality();return q==LiveHls.LOW?t("Low (prefer)","נמוכה (עדיפות)"):q==LiveHls.HIGH?t("High (prefer)","גבוהה (עדיפות)"):t("Automatic","אוטומטית");}
+    private void hostedLive(Provider.Live x,String code){
+        try{String page=HostedRoute.url(x,code);startActivity(new Intent(this,HostedPlayerActivity.class).putExtra("page",page).putExtra("title",x.title).putExtra("video",x.video));}
+        catch(Exception e){notice(t("Could not open provider player","לא ניתן לפתוח נגן מקורי"));}
+    }
+    private void playLive(Provider.Live x,String code){
+        if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}
+        if(!x.replay&&(x.locked()||!LiveHls.supported(x.id))){hostedLive(x,code);return;}
+        Screen s=curr();final int quality=liveQuality();
+        busy(s,()->{String uri=provider.liveUri(x,code);return x.video&&!x.replay?provider.liveVideoChoice(uri,quality):LiveHls.Choice.adaptive(uri);},
+            choice->{if(choice.uri==null&&!x.replay){hostedLive(x,code);return;}launch(choice.uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false,choice.actual);},mediaIo);
+    }
+
     private void playLocal(File f,boolean video){try{if(!LegacyStore.localFile(f))throw new IOException();String n=f.getName(),title=n.lastIndexOf('.')>0?n.substring(0,n.lastIndexOf('.')):n;launch(f.getAbsolutePath(),n,title,f.getParentFile().getName(),video,false,true);}catch(Exception e){notice(t("File not available","הקובץ אינו זמין"));}}
-    private void launch(String uri,String id,String title,String name,boolean video,boolean live,boolean local){
-        Intent p=new Intent(this,PlayerActivity.class);p.putExtra("source",uri);p.putExtra("key",id);p.putExtra("title",title);p.putExtra("subtitle",name);p.putExtra("video",video);p.putExtra("live",live);p.putExtra("local",local);startActivity(p);
+    private void launch(String uri,String id,String title,String name,boolean video,boolean live,boolean local){launch(uri,id,title,name,video,live,local,"adaptive");}
+    private void launch(String uri,String id,String title,String name,boolean video,boolean live,boolean local,String quality){
+        Intent p=new Intent(this,PlayerActivity.class);p.putExtra("source",uri);p.putExtra("key",id);p.putExtra("title",title);p.putExtra("subtitle",name);p.putExtra("video",video);p.putExtra("live",live);p.putExtra("local",local);p.putExtra("quality",quality);startActivity(p);
     }
     private void returnToPlayer(){startActivity(new Intent(this,PlayerActivity.class).putExtra("return",true));}
     private void settings(){
