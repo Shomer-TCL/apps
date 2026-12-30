@@ -20,7 +20,7 @@ final class Provider {
         String get(String k){String s=data.get(k.toLowerCase(Locale.ROOT));return s==null||s.equals("anyType{}")?"":s;}
         boolean has(String k){return data.containsKey(k.toLowerCase(Locale.ROOT));}
         boolean yes(String k){return get(k).equalsIgnoreCase("true")||get(k).equals("1");}
-        int number(String k){try{return Integer.parseInt(get(k));}catch(Exception e){return 0;}}
+        int number(String k){try{java.math.BigDecimal n=new java.math.BigDecimal(get(k));if(n.signum()<0)return 0;return n.min(java.math.BigDecimal.valueOf(Integer.MAX_VALUE)).intValue();}catch(Exception e){return 0;}}
     }
     static class Response {final List<Record> rows=new ArrayList<>();final List<String> live=new ArrayList<>();}
     static class Frame {
@@ -130,13 +130,13 @@ final class Provider {
         serializer.flush();out.write(13);out.write(10);return out.toByteArray();
     }
     static FileData file(Record r,String path){
-        FileData d=new FileData();d.FileName=r.get("FileName");d.Title=r.get("Title");d.Name=r.has("RavNameHeb")?r.get("RavNameHeb"):r.get("Name");
-        d.Name_English=r.has("RavNameEng")?r.get("RavNameEng"):r.get("Name_English");d.RavID=r.get("RavID");
+        FileData d=new FileData();d.FileName=r.get("FileName");d.Title=r.get("Title");d.Name=first(r.get("RavNameHeb"),r.get("Name"));
+        d.Name_English=first(r.get("RavNameEng"),r.get("Name_English"));d.RavID=r.get("RavID");
         d.FileLength=r.number("FileLength");d.FileLengthVideo=r.number("FileLengthVideo");d.FileSize=r.number("FileSize");d.FileSizeVideo=r.number("FileSizeVideo");
-        d.Order=r.number("Order");d.TreeID=r.number("TreeID");d.Position=r.number("Position");d.Video=r.yes("Video");d.Audio=!r.has("Audio")||r.yes("Audio");d.HD=r.yes("HdVideo");d.Marker=r.yes("Marker");d.HasContent=r.yes("HasContent");d.IsLink=r.yes("IsLink");d.PathDesc=path;return d;
+        d.Order=r.number("Order");d.TreeID=r.number("TreeID");d.Position=r.number("Position");d.Video=r.yes("Video");d.Audio=!r.has("Audio")||r.yes("Audio");d.HD=r.yes("HdVideo");d.Marker=r.yes("Marker");d.HasContent=r.yes("HasContent");d.IsLink=r.yes("IsLink");d.Path=r.get("Path");d.PathDesc=first(path,r.get("description"),r.get("description_heb"));return d;
     }
     static FolderData folder(Record r,String parent){
-        FolderData d=new FolderData();d.TreeID=r.number("TreeID");d.ParentID=r.number("ParentID");d.Order=r.number("Order");d.NumberOfLeaves=r.number("NumberOfLeaves");d.NumberOfLeavesVideo=r.number("NumberOfLeavesVideo");d.Path=r.get("Path");d.Prompt=r.get("Prompt");d.PromptDesc=r.get("PromptDesc");d.PromptDescEnglish=r.get("PromptDescEnglish");d.Video=r.yes("Video");d.Audio=true;d.TreeEdge=r.yes("TreeEdge");d.IsLink=r.yes("IsLink");d.PathDesc=parent;return d;
+        FolderData d=new FolderData();d.TreeID=r.number("TreeID");d.ParentID=r.number("ParentID");d.Order=r.number("Order");d.NumberOfLeaves=r.number("NumberOfLeaves");d.NumberOfLeavesVideo=r.number("NumberOfLeavesVideo");d.Path=r.get("Path");d.Prompt=r.get("Prompt");d.PromptDesc=r.get("PromptDesc");d.PromptDescEnglish=r.get("PromptDescEnglish");d.Video=r.yes("Video");d.Audio=!r.has("Audio")||r.yes("Audio");d.TreeEdge=r.yes("TreeEdge");d.IsLink=r.yes("IsLink");d.PathDesc=parent;return d;
     }
     static String first(String...values){for(String v:values)if(v!=null&&!v.isEmpty())return v;return "";}
     static String folderName(FolderData d,boolean he){return he?first(d.PromptDesc,d.PromptDescEnglish,d.Prompt):first(d.PromptDescEnglish,d.PromptDesc,d.Prompt);}
@@ -144,17 +144,18 @@ final class Provider {
     static String appendPath(String a,String b){return a==null||a.isEmpty()?b:a+" / "+b;}
     static String category(String path,String title){
         String p=path==null?"":path.toLowerCase(Locale.ROOT),t=title==null?"":title.toLowerCase(Locale.ROOT);
-        if(p.endsWith("parashathashavuadir")||t.equals("to search by parshas hashavua")||t.equals("search according to parsha"))return "PARASHA";
-        if(p.endsWith("moadeyshanadir")||t.equals("search by moadim"))return "MOADIM";
+        if(p.endsWith("parashathashavuadir")||t.equals("to search by parshas hashavua")||t.equals("search according to parsha")||t.equals("לחיפוש לפי פרשיות השבוע")||t.equals("לחיפוש לפי פרשת השבוע"))return "PARASHA";
+        if(p.endsWith("moadeyshanadir")||t.equals("search by moadim")||t.equals("לחיפוש לפי מועדי השנה"))return "MOADIM";
         return "";
     }
+    static String categoryLanguages(String path,String desc,String fallback){
+        String scope=first(path,desc),initial=scope.split("[|/]",2)[0].trim();
+        String[][] labels={{"Hebrew","עברית"},{"English","אנגלית"},{"Idish","Yiddish","אידיש","יידיש"},{"Franch","French","צרפתית"},{"Spanish","ספרדית"},{"OtherLang","Other","אחרות","שפות אחרות"}};
+        for(String[] labelsForLanguage:labels)for(String label:labelsForLanguage)if(initial.equalsIgnoreCase(label)||desc!=null&&desc.toLowerCase(Locale.ROOT).startsWith(label.toLowerCase(Locale.ROOT)+" /"))return labelsForLanguage[0];
+        return fallback;
+    }
     static String savedCategoryPath(String category,String path,String desc){
-        String scope=first(path,desc);String first=scope.split("[|/]",2)[0].trim();
-        for(String language:Arrays.asList("Hebrew","English","Idish","Franch","Spanish","OtherLang")){
-            if(first.equalsIgnoreCase(language)||desc!=null&&desc.toLowerCase(Locale.ROOT).startsWith(language.toLowerCase(Locale.ROOT)+" /"))
-                return language+"|"+(category.equals("PARASHA")?"ParashatHashavuaDir":"MoadeyShanaDir");
-        }
-        return "";
+        String language=categoryLanguages(path,desc,"");return language.isEmpty()?"":language+"|"+(category.equals("PARASHA")?"ParashatHashavuaDir":"MoadeyShanaDir");
     }
     List<FolderData> folders(int id,String path,String parent,boolean video,boolean he)throws Exception{
         Response r;try{r=soap("GetFolderChildrenList",args("ParentID",String.valueOf(id),"OnlyVideo",video?"1":"0"));}catch(Exception e){if(path==null||path.isEmpty())throw e;r=new Response();}
@@ -164,16 +165,22 @@ final class Provider {
         return list;
     }
     List<FileData> files(String path,String desc)throws Exception{
-        List<FileData> list=new ArrayList<>();for(Record r:soap("GetFilesForPath",args("FilePath",path)).rows)if(!r.get("FileName").isEmpty())list.add(file(r,desc));return list;
+        List<FileData> list=new ArrayList<>();Set<String> seen=new HashSet<>();for(Record r:soap("GetFilesForPath",args("FilePath",path)).rows)if(!r.get("FileName").isEmpty()&&seen.add(r.get("FileName")))list.add(file(r,desc));return list;
     }
     private final Map<String,FolderData> pathCache=new LinkedHashMap<String,FolderData>(64,0.75f,true){protected boolean removeEldestEntry(Map.Entry<String,FolderData> e){return size()>256;}};
     FolderData findFolder(String path,String desc)throws Exception{
-        synchronized(pathCache){FolderData hit=pathCache.get(path);if(hit!=null)return hit;}
+        synchronized(pathCache){FolderData hit=pathCache.get(path);if(hit!=null)return folderWithDescription(hit,desc);}
         Response r=soap("GetFolderRowFromPath",args("FolderPath",path));
-        for(Record rec:r.rows)if(rec.has("TreeID")&&rec.has("Path")){FolderData d=folder(rec,desc);synchronized(pathCache){pathCache.put(path,d);}return d;}
+        for(Record rec:r.rows)if(rec.has("TreeID")&&rec.has("Path")){FolderData d=folder(rec,"");synchronized(pathCache){pathCache.put(path,d);}return folderWithDescription(d,desc);}
         throw new IOException("folder no longer available");
     }
-    static class Hit {String title,path,description,rabbi;FileData file;FolderData savedFolder;}
+    private static FolderData folderWithDescription(FolderData src,String desc){
+        FolderData d=new FolderData();d.TreeID=src.TreeID;d.ParentID=src.ParentID;d.Order=src.Order;d.NumberOfLeaves=src.NumberOfLeaves;d.NumberOfLeavesVideo=src.NumberOfLeavesVideo;d.Path=src.Path;d.Prompt=src.Prompt;d.PromptDesc=src.PromptDesc;d.PromptDescEnglish=src.PromptDescEnglish;d.Video=src.Video;d.Audio=src.Audio;d.TreeEdge=src.TreeEdge;d.IsLink=src.IsLink;d.PathDesc=desc;return d;
+    }
+    static class Hit {String title,path,description,rabbi;FileData file;FolderData savedFolder;volatile FolderData verifiedFolder;}
+    static boolean verifiedVideo(Hit h){return h.file!=null?h.file.Video:h.savedFolder!=null?Boolean.TRUE.equals(h.savedFolder.Video):h.verifiedFolder!=null&&Boolean.TRUE.equals(h.verifiedFolder.Video);}
+    static boolean needsFolderCheck(Hit h){return h.file==null&&h.savedFolder==null&&h.verifiedFolder==null;}
+    static String dailyArchiveTerm(String type){return type.equals("DAFYOMI")?"דף היומי":type.equals("HH")?"חפץ חיים":"";}
     List<Hit> search(String type,String text,String languages,boolean shortFiles,boolean exact,boolean include,boolean he)throws Exception{
         String method;
         switch(type){case "TOPIC":method="SearchTopic";break;case "RABBI":method="SearchRabbi";break;case "DAFYOMI":method="SearchDafYomi";break;case "PARASHA":method="SearchParasha";break;case "MOADIM":method="SearchMoadim";break;case "HH":method="SearchHH";break;default:throw new IOException("unknown search");}
@@ -182,17 +189,17 @@ final class Provider {
         if(type.equals("TOPIC")){params.put("TopicName",text);params.put("IncludeFiles",include?"1":"0");params.put("ExactMatch",exact?"1":"0");}
         if(type.equals("RABBI")){params.put("RavName",text);params.put("ExactMatch",exact?"1":"0");}
         params.put("UseHebrew",he?"1":"0");params.put("SearchLanguage",languages);
-        Response res=soap(method,params);Map<String,FileData> files=new LinkedHashMap<>();List<Hit> hits=new ArrayList<>();Set<String> used=new HashSet<>();
-        for(Record r:res.rows)if(!r.type.equalsIgnoreCase("SearchTopic")&&!r.type.equalsIgnoreCase("SearchRabbi")&&!r.get("FileName").isEmpty())files.put(r.get("FileName"),file(r,r.get("FolderDesc")));
+        Response res=soap(method,params);Map<String,Record> files=new LinkedHashMap<>();List<Hit> hits=new ArrayList<>();Set<String> used=new HashSet<>();
+        for(Record r:res.rows)if(!r.type.equalsIgnoreCase("SearchTopic")&&!r.type.equalsIgnoreCase("SearchRabbi")&&!r.get("FileName").isEmpty())files.putIfAbsent(r.get("FileName"),r);
         for(Record r:res.rows)if(r.type.equalsIgnoreCase("SearchTopic")||r.type.equalsIgnoreCase("SearchRabbi")||r.has("Folder")){
-            Hit h=new Hit();h.file=files.get(r.get("FileName"));h.path=r.get("Folder");h.description=r.get("FolderDesc");
+            Hit h=new Hit();Record actual=files.get(r.get("FileName"));h.path=r.get("Folder");h.description=r.get("FolderDesc");if(actual!=null)h.file=file(actual,first(he?actual.get("description_heb"):actual.get("description"),h.description));
             h.rabbi=he?first(r.get("HebrewSearchName"),r.get("HebrewRavName"),r.get("EnglishSearchName"),r.get("EnglishRavName"),r.get("PromptName"),r.get("RavCode")):first(r.get("EnglishSearchName"),r.get("EnglishRavName"),r.get("HebrewSearchName"),r.get("HebrewRavName"),r.get("PromptName"),r.get("RavCode"));
             h.title=h.file!=null?first(h.file.Title,h.rabbi):searchTitle(r.get("PromptName"),h.description,h.rabbi);
-            if(h.file!=null){h.file.PathDesc=h.description;h.rabbi=name(h.file,he);used.add(h.file.FileName);}
+            if(h.file!=null){h.rabbi=name(h.file,he);used.add(h.file.FileName);}
             if(h.file!=null||!h.path.isEmpty())hits.add(h);
         }
         // Dataset variants may return direct FileInfo rows; don't drop them.
-        for(FileData f:files.values())if(!used.contains(f.FileName)){Hit h=new Hit();h.file=f;h.title=f.Title;h.rabbi=name(f,he);h.description=f.PathDesc;hits.add(h);}
+        for(Record record:files.values())if(!used.contains(record.get("FileName"))){FileData f=file(record,first(he?record.get("description_heb"):record.get("description"),record.get("FolderDesc")));Hit h=new Hit();h.file=f;h.title=f.Title;h.rabbi=name(f,he);h.description=f.PathDesc;hits.add(h);}
         return hits;
     }
     static String searchTitle(String prompt,String description,String name){

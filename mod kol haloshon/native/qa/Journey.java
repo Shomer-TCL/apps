@@ -40,13 +40,16 @@ public final class Journey extends Instrumentation {
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
   awaitDialogTitle("Player controls");key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(300);if(currentDialogTitle("Player controls"))key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Player controls"),"first app opening player guide dismisses");check(target.getSharedPreferences("ShomerNative",0).getBoolean("playerGuide257",false),"one-time guide saved");
   injectProvider(home);
-  checkCatalogFallback(home);checkWireBody();
+  checkCatalogFallback(home);checkWireBody();checkDownloadValidation();checkQueryCache();
   expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
   key(KeyEvent.KEYCODE_F1);choose(home,"Theme");choose(home,"Shomer Dark");check(pageColor(home)==0xff0b0e13,"dark Shomer palette");choose(home,"Theme");choose(home,"Shomer Light");check(pageColor(home)==0xffe2ecf7,"light Shomer palette");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);expectText(home,"Browse archive");
   choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");awaitText(home,"Synthetic audio-only folder");
+  key(KeyEvent.KEYCODE_F1);choose(home,"Video only");awaitText(home,"Synthetic lecture");check(!adapterTitle(home,"Synthetic audio-only folder"),"video-only excludes hydrated audio folder");
+  key(KeyEvent.KEYCODE_F1);choose(home,"Show audio & video");awaitText(home,"Synthetic audio-only folder");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Live shiurim");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
@@ -74,6 +77,9 @@ public final class Journey extends Instrumentation {
   check(encoded.indexOf("TopicName")<encoded.indexOf("IncludeFiles")&&encoded.indexOf("ExactMatch")<encoded.indexOf("UseHebrew")&&encoded.indexOf("UseHebrew")<encoded.indexOf("SearchLanguage"),"legacy SOAP encoded exact field order");
   // Export only fixed, harmless synthetic metadata query bytes for the host diagnostic.
   String[][] operations={{"GetFolderChildrenList","GetFolderChildrenList","ParentID","0","OnlyVideo","0"},{"FolderID","GetFolderChildrenList","ParentID","123456789","OnlyVideo","0"},{"FolderPath","GetFolderChildrenListByPath","ParentPath","__SHOMER_QA_PATH__","OnlyVideo","0"},{"SearchParasha","SearchParasha","UseHebrew","0","SearchLanguage","ALL"},
+    {"SearchTopic-Hebrew-selected","SearchTopic","TopicName","אמונה","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","Hebrew|English|Idish"},
+    {"SearchTopic-DafArchive","SearchTopic","TopicName","דף היומי","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},{"SearchTopic-HHArchive","SearchTopic","TopicName","חפץ חיים","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},
+    {"SearchDafYomi","SearchDafYomi","UseHebrew","0","SearchLanguage","ALL"},{"SearchHH","SearchHH","UseHebrew","0","SearchLanguage","ALL"},{"SearchMoadim","SearchMoadim","UseHebrew","0","SearchLanguage","ALL"},{"SearchParashaShort","SearchParashaShort","UseHebrew","0","SearchLanguage","ALL"},{"SearchMoadimShort","SearchMoadimShort","UseHebrew","0","SearchLanguage","ALL"},
     {"SearchTopic-Hebrew","SearchTopic","TopicName","אמונה","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},{"SearchRabbi-Hebrew","SearchRabbi","RavName","אשר אריאלי","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},
     {"GetLiveVideoListWithAccessCode2-archive","GetLiveVideoListWithAccessCode2","Hozrim","1","English","1"},{"GetLiveVideoListWithAccessCode2-now","GetLiveVideoListWithAccessCode2","Hozrim","0","English","1"},
     {"GetNewLiveAudioList2-archive","GetNewLiveAudioList2","Hozrim","1","English","1"},{"GetNewLiveAudioList2-now","GetNewLiveAudioList2","Hozrim","0","English","1"},{"GetLiveAudioList2-now","GetLiveAudioList2","Hozrim","0","English","1"}};
@@ -97,6 +103,22 @@ public final class Journey extends Instrumentation {
   check(!topic.isEmpty()&&!rabbi.isEmpty(),"bundled catalog actual Hebrew topic and rabbi fallback");
   check(((List<?>)search.invoke(catalog,"zz-no-such-qa-name","ALL",false,false,false)).isEmpty(),"saved catalog returns no invented hits");
  }
+ void checkDownloadValidation()throws Exception{
+  Class<?> d=type("com.shomer.kolh.nativeui.Downloads");Method mime=d.getDeclaredMethod("mediaType",String.class),start=d.getDeclaredMethod("mediaStart",byte[].class,int.class);mime.setAccessible(true);start.setAccessible(true);
+  check((Boolean)mime.invoke(null,"audio/mpeg")&&(Boolean)mime.invoke(null,"application/octet-stream"),"valid provider download mime");
+  check(!(Boolean)mime.invoke(null,"text/html; charset=UTF-8")&&!(Boolean)mime.invoke(null,"application/json"),"provider error MIME rejected");
+  byte[] error="<html>error</html>".getBytes("UTF-8"),media="ID3synthetic test".getBytes("UTF-8");
+  check(!(Boolean)start.invoke(null,error,error.length)&&(Boolean)start.invoke(null,media,media.length),"generic octet-stream error document rejected");
+ }
+ void checkQueryCache()throws Exception{
+  Class<?> c=type("com.shomer.kolh.nativeui.HomeActivity$QueryCache");Constructor<?> ctor=c.getDeclaredConstructor();ctor.setAccessible(true);Object cache=ctor.newInstance();Method get=c.getDeclaredMethod("get",java.util.concurrent.Callable.class),clear=c.getDeclaredMethod("clear");get.setAccessible(true);clear.setAccessible(true);
+  java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(1),release=new java.util.concurrent.CountDownLatch(1);
+  java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+  Thread old=new Thread(()->{try{get.invoke(cache,(java.util.concurrent.Callable<String>)()->{started.countDown();release.await();return "old";});}catch(Throwable e){error.set(e);}});
+  old.start();check(started.await(3,java.util.concurrent.TimeUnit.SECONDS),"prior search generation started");clear.invoke(cache);
+  check("new".equals(get.invoke(cache,(java.util.concurrent.Callable<String>)()->"new")),"refreshed search owns new cache");release.countDown();old.join(3000);
+  check(error.get()==null&&!old.isAlive()&&"new".equals(get.invoke(cache,(java.util.concurrent.Callable<String>)()->"wrong")),"late prior query cannot replace refreshed results");
+ }
  void pressDialogButton(String label){
   for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
     android.view.accessibility.AccessibilityNodeInfo root=window.getRoot();if(root==null)continue;
@@ -116,7 +138,9 @@ public final class Journey extends Instrumentation {
    String operation=(String)p[0],data="";
    String f="<Folder><TreeID>10</TreeID><ParentID>0</ParentID><Path>qa/path</Path><PromptDescEnglish>Synthetic folder</PromptDescEnglish><PromptDesc>בדיקה</PromptDesc><NumberOfLeaves>1</NumberOfLeaves><NumberOfLeavesVideo>1</NumberOfLeavesVideo><TreeEdge>true</TreeEdge><Video>true</Video></Folder>";
    String file="<Files><FileName>qa.mp3</FileName><Title>Synthetic lecture</Title><RavNameEng>Example Rabbi</RavNameEng><Audio>true</Audio><Video>true</Video><FileLength>90</FileLength><FileSize>8000</FileSize><FileSizeVideo>9000</FileSizeVideo></Files>";
-   if(operation.startsWith("GetFolder"))data=f;else if(operation.equals("GetFilesForPath"))data=file;else if(operation.startsWith("Search"))data="<SearchTopic><Folder>qa/path</Folder><EnglishSearchName>Example Rabbi</EnglishSearchName><FileName>qa.mp3</FileName></SearchTopic>"+file;
+   if(operation.equals("GetFolderRowFromPath")&&"qa/audio".equals(((Map<?,?>)p[1]).get("FolderPath")))data=f.replace("qa/path","qa/audio").replace("<Video>true</Video>","<Video>false</Video>");
+   else if(operation.startsWith("GetFolder"))data=f;else if(operation.equals("GetFilesForPath"))data=file;else if(operation.equals("SearchDafYomi")||operation.equals("SearchHH"))data="";
+   else if(operation.startsWith("Search"))data="<SearchTopic><Folder>qa/path</Folder><EnglishSearchName>Example Rabbi</EnglishSearchName><FileName>qa.mp3</FileName></SearchTopic><SearchTopic><Folder>qa/audio</Folder><EnglishSearchName>Synthetic audio-only folder</EnglishSearchName><PromptName>Synthetic audio-only folder</PromptName></SearchTopic>"+file;
    else if(operation.startsWith("GetLive")||operation.equals("GetNewLiveAudioList2"))data="<string>Synthetic locked;qaVideo1234.mp4;1234</string>";
    else throw new AssertionError("unexpected fixture operation "+operation);
    return parse.invoke(null,new ByteArrayInputStream(("<Result>"+data+"</Result>").getBytes("UTF-8")));

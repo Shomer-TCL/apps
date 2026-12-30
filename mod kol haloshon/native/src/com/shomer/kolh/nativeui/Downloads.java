@@ -19,7 +19,7 @@ final class Downloads {
  Target target(FileData f,boolean video,String uri,String name)throws Exception{
   if(!Provider.trusted(uri)||uri.startsWith("rtsp:"))throw new IOException("download unavailable");
   String folder=LegacyStore.safeName(name.replace("\"",""));String path=f.PathDesc==null?"":f.PathDesc;
-  int slash=Math.max(path.lastIndexOf("->"),path.lastIndexOf(" / "));if(slash>=0)path=path.substring(slash+(path.startsWith("->",slash)?2:3)).trim();
+  int slash=Math.max(path.lastIndexOf("->"),path.lastIndexOf(" / "));if(slash>=0)path=path.substring(slash+(path.startsWith("->",slash)?2:3)).trim();else if(path.contains(","))path=path.substring(path.lastIndexOf(",")+1).trim();
   String filename=LegacyStore.safeName(Provider.first(f.FileName,"shiur")+", "+(path.isEmpty()?"":path+", ")+Provider.first(f.Title,"Shiur"))+(video?".mp4":".mp3");
   File root=LegacyStore.root(video);File destination=new File(new File(root,folder),filename);
   if(!LegacyStore.inside(destination,root))throw new IOException("invalid download destination");
@@ -31,7 +31,7 @@ final class Downloads {
   Target target=target(f,video,uri,name);
   if(dm==null)throw new Fallback(target);
   // Prevent duplicate pending entries, including older-version jobs from this same app.
-  for(Job j:jobs())if((target.rel.equals(prefs.getString("path-"+j.id,""))||target.file.getAbsolutePath().equals(j.local))&&j.status!=DownloadManager.STATUS_FAILED)throw new Duplicate();
+  for(Job j:jobs())if((target.rel.equals(prefs.getString("path-"+j.id,""))||target.file.getAbsolutePath().equals(j.local))&&j.status!=DownloadManager.STATUS_FAILED&&j.status!=DownloadManager.STATUS_SUCCESSFUL)throw new Duplicate();
   try{
    DownloadManager.Request req=new DownloadManager.Request(Uri.parse(target.uri)).setTitle(target.title).setDescription(name).setAllowedOverRoaming(false)
     .setDestinationInExternalPublicDir(video?Environment.DIRECTORY_MOVIES:Environment.DIRECTORY_MUSIC,target.rel)
@@ -51,14 +51,24 @@ final class Downloads {
     if(status>=300&&status<400&&redirects<3){String next=con.getHeaderField("Location");if(next==null)throw new IOException("download redirect invalid");uri=new URL(new URL(uri),next).toString();con.disconnect();con=null;continue;}
     if(status!=200)throw new IOException("download unavailable");break;
    }
+   String mime=con.getContentType();if(!mediaType(mime))throw new IOException("provider returned non-media response");
    long total=con.getContentLength(),count=0;
    try(InputStream in=con.getInputStream();FileOutputStream out=new FileOutputStream(temp)){
-    byte[] b=new byte[32768];for(int n;(n=in.read(b))!=-1;){if(progress.cancelled())throw new InterruptedIOException("cancelled");out.write(b,0,n);count+=n;progress.update(count,total);}out.getFD().sync();
+    byte[] b=new byte[32768];for(int n;(n=in.read(b))!=-1;){if(progress.cancelled())throw new InterruptedIOException("cancelled");if(count==0&&!mediaStart(b,n))throw new IOException("provider returned an error document");out.write(b,0,n);count+=n;progress.update(count,total);}out.getFD().sync();
    }
-   if(progress.cancelled())throw new InterruptedIOException("cancelled");if(total>0&&count!=total)throw new IOException("incomplete download");
+   if(progress.cancelled())throw new InterruptedIOException("cancelled");if(count==0)throw new IOException("empty download");if(total>0&&count!=total)throw new IOException("incomplete download");
    if(target.file.exists()||!temp.renameTo(target.file))throw new IOException("download publication failed");
    MediaScannerConnection.scanFile(c,new String[]{target.file.getAbsolutePath()},null,null);
   }finally{if(con!=null)con.disconnect();temp.delete();}
+ }
+ static boolean mediaType(String type){
+  if(type==null||type.trim().isEmpty())return true;String t=type.toLowerCase(Locale.ROOT).split(";",2)[0].trim();
+  return t.startsWith("audio/")||t.startsWith("video/")||t.equals("application/octet-stream")||t.equals("application/mp4")||t.equals("binary/octet-stream")||t.equals("application/force-download");
+ }
+ static boolean mediaStart(byte[] bytes,int length){
+  if(length<=0)return false;int offset=length>=3&&(bytes[0]&255)==0xef&&(bytes[1]&255)==0xbb&&(bytes[2]&255)==0xbf?3:0;
+  String prefix=new String(bytes,offset,Math.min(length-offset,128),java.nio.charset.StandardCharsets.US_ASCII).trim().toLowerCase(Locale.ROOT);
+  return !(prefix.startsWith("<")||prefix.startsWith("{")||prefix.startsWith("[")||prefix.startsWith("error")||prefix.startsWith("access denied"));
  }
  static class Job{long id,bytes,total;int status;String title,local;}
  synchronized List<Job> jobs(){List<Job> list=new ArrayList<>();if(dm==null)return list;

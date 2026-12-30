@@ -9,7 +9,7 @@ import java.util.*;
 import com.khl.kiosk.FolderData;
 
 final class Catalog {
- static final String NAME="AndroidKhlDb.sqlite", ROUTE=Provider.API+"iPhone/AndroidKhlDb.sqlite";
+ static final String NAME="AndroidKhlDb.sqlite", ROUTE="https://api.kolhalashon.com/iPhone/AndroidKhlDb.sqlite";
  final File destination;final Context context;
  Catalog(Context ctx){context=ctx.getApplicationContext();destination=context.getDatabasePath(NAME);}
  synchronized void installIfMissing()throws Exception{
@@ -22,7 +22,7 @@ final class Catalog {
   File tmp=File.createTempFile("catalog-initial-", ".sqlite",parent);
   try(InputStream in=context.getAssets().open("AndroidKhlDb.mp3")){copy(in,tmp,null);validate(tmp);publish(tmp);}finally{tmp.delete();}
  }
- static final class Update {final long date,bytes;Update(long d,long b){date=d;bytes=b;}}
+ static final class Update {final long date,bytes;final String etag;Update(long d,long b){this(d,b,"");}Update(long d,long b,String e){date=d;bytes=b;etag=e==null?"":e;}}
  // The bundled database does not have a trustworthy server Last-Modified timestamp.
  // Its first install mtime is today, not the archive version. Persist only verified remote identity.
  synchronized Update check()throws Exception{
@@ -32,9 +32,11 @@ final class Catalog {
    c.setRequestMethod("GET");int status=c.getResponseCode();
    if(status!=200)throw new IOException("Catalog HTTP "+status);
    String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Invalid catalog response");
-   long date=c.getLastModified(),size=c.getContentLength();
-   long fetched=context.getSharedPreferences("ShomerCatalog",0).getLong("remoteDate",0);
-   if(fetched==0||date==0||date>fetched||(size>0&&size!=destination.length()))return new Update(date,size);
+   long date=c.getLastModified(),size=c.getContentLength();String etag=c.getHeaderField("ETag");if(etag==null)etag="";
+   android.content.SharedPreferences metadata=context.getSharedPreferences("ShomerCatalog",0);
+   long fetched=metadata.getLong("remoteDate",0);String previous=metadata.getString("remoteETag","");
+   boolean known=!etag.isEmpty()&&!previous.isEmpty()?etag.equals(previous):date>0&&date==fetched;
+   if(!known||(size>0&&size!=destination.length()))return new Update(date,size,etag);
    return null;
   }finally{c.disconnect();}
  }
@@ -97,13 +99,16 @@ final class Catalog {
   File tmp=File.createTempFile("catalog-download-", ".sqlite",destination.getParentFile());
   HttpURLConnection c=Provider.connection(ROUTE);
   try{
-   if(c.getResponseCode()!=200)throw new IOException("catalog update unavailable");
+   int status=c.getResponseCode();if(status!=200)throw new IOException("Catalog HTTP "+status);
+   String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Invalid catalog response");
+   String currentETag=c.getHeaderField("ETag");long currentDate=c.getLastModified();
+   if(!update.etag.isEmpty()&&!update.etag.equals(currentETag)||update.date>0&&currentDate>0&&update.date!=currentDate)throw new IOException("catalog changed; check again");
    try(InputStream in=c.getInputStream()){copy(in,tmp,progress);}
    if(progress.canceled())throw new InterruptedIOException("cancelled");
    if(update.bytes>0&&tmp.length()!=update.bytes)throw new IOException("incomplete catalog");
    validate(tmp);if(progress.canceled())throw new InterruptedIOException("cancelled");publish(tmp);
    if(update.date>0)destination.setLastModified(update.date);
-   context.getSharedPreferences("ShomerCatalog",0).edit().putLong("remoteDate",update.date).commit();
+   context.getSharedPreferences("ShomerCatalog",0).edit().putLong("remoteDate",update.date).putString("remoteETag",update.etag).commit();
   }finally{c.disconnect();tmp.delete();}
  }
  private static void copy(InputStream input,File out,Progress p)throws IOException{

@@ -24,7 +24,7 @@ public final class HomeActivity extends Activity {
     private Provider provider=new Provider();
     private LegacyStore store; private Downloads downloads; private Catalog catalog; private Look look;
     private ListView list; private boolean active,he,videoOnly;private volatile boolean closed;private int epoch,keyEpoch,pressed=-1;
-    private Runnable afterPermission;private Catalog.Update availableUpdate;private boolean catalogChecked;
+    private boolean downloadReceiverRegistered;private Runnable afterPermission;private Screen permissionScreen;private int permissionGeneration;private Catalog.Update availableUpdate;private boolean catalogChecked,catalogUpdating;
     private final boolean[] languages={true,true,true,false,false,false};
     private boolean shortFiles=false;private String query="";private boolean exact=false,include=false;
     private static final int STORAGE=41;
@@ -34,31 +34,52 @@ public final class HomeActivity extends Activity {
     }
     static class Screen {
         final String key,title;String subtitle="",leftLabel="",rightLabel="";
-        List<Row> rows=new ArrayList<>();Runnable left,right,refresh,filterAction;boolean filter,loading,busy;int generation,selection;
+        List<Row> rows=new ArrayList<>();Runnable left,right,refresh,filterAction;boolean filter,loading,busy,displayVideo;volatile int generation;int selection;
         String selectedId; Future<?> future;
         Screen(String key,String title){this.key=key;this.title=title;}
     }
+    // Refresh invalidation must not let cancelled network work refill a newer query cache.
+    static class QueryCache<T>{private int version;private T value;
+        synchronized void clear(){version++;value=null;}
+        T get(Callable<T> work)throws Exception{int stamp;synchronized(this){if(value!=null)return value;stamp=version;}T loaded=work.call();synchronized(this){if(version==stamp)value=loaded;}return loaded;}
+    }
+    static class SearchPage {final List<Provider.Hit> hits;final String fallback;final Set<String> failedFolderChecks=Collections.synchronizedSet(new HashSet<>());
+        SearchPage(List<Provider.Hit> h,String f){hits=h;fallback=f;}
+    }
+    // Original MainMenu/FileDetails registered for these DownloadManager events.
+    // Accept only jobs confirmed to belong to this package and current download roots.
+    private final BroadcastReceiver downloadEvents=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){
+        String action=intent.getAction();boolean clicked=DownloadManager.ACTION_NOTIFICATION_CLICKED.equals(action);
+        final long[] ids=clicked?intent.getLongArrayExtra(DownloadManager.EXTRA_NOTIFICATION_CLICK_DOWNLOAD_IDS):new long[]{intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID,-1)};
+        if(ids==null||ids.length==0||closed||!active)return;
+        io.execute(()->{try{for(Downloads.Job j:downloads.jobs())for(long id:ids)if(id==j.id){
+            main.post(()->{if(closed||!active)return;
+                if(clicked){if(curr().key.equals("queue"))queueRows(curr());else downloadQueue();}
+                else{if(curr().key.equals("queue"))queueRows(curr());if(j.status==DownloadManager.STATUS_SUCCESSFUL)notice(t("Download completed","ההורדה הושלמה"));else if(j.status==DownloadManager.STATUS_FAILED)notice(t("Download failed","ההורדה נכשלה"));}
+            });return;
+        }}catch(RuntimeException ignored){}});
+    }};
     private String t(String en,String heb){return he?heb:en;}
     private Row row(String id,String title,String sub,Runnable action){return new Row(id,title,sub,action);}
     private Screen curr(){return stack.peek();}
     @Override public void onCreate(Bundle state){
         setTheme(Look.activityTheme(this));super.onCreate(state);requestWindowFeature(Window.FEATURE_NO_TITLE);
         store=new LegacyStore(this);downloads=new Downloads(this);catalog=new Catalog(this);
-        store.app.getSettings();if(!getSharedPreferences("KhlPrefsFile",0).contains("localMP"))store.app.setLocalMediaPlayer(true);he=Boolean.TRUE.equals(store.app.UseHebrew());
+        store.app.getSettings();he=Boolean.TRUE.equals(store.app.UseHebrew());
         home();PlayerGuide.showFirst(this,he);io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
     }
-    @Override protected void onResume(){super.onResume();active=true;if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
+    @Override protected void onResume(){super.onResume();active=true;if(!downloadReceiverRegistered){IntentFilter events=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);events.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);registerReceiver(downloadEvents,events);downloadReceiverRegistered=true;}if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
     @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
     @Override protected void onDestroy(){closed=true;io.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);remember();render();}
     private void remember(){Screen s=curr();if(s!=null&&list!=null&&!s.loading){int p=list.getSelectedItemPosition();if(p>=0&&p<s.rows.size()){s.selection=p;s.selectedId=s.rows.get(p).id;}}}
     private void push(Screen s){remember();stack.push(s);render();}
-    private void invalidate(Screen s){s.generation++;if(s.future!=null)s.future.cancel(true);io.purge();}
-    private void pop(){if(stack.size()>1){invalidate(stack.pop());render();}else finish();}
+    private void invalidate(Screen s){s.generation++;s.busy=false;if(s.future!=null)s.future.cancel(true);io.purge();}
+    private void pop(){if(stack.size()>1){invalidate(stack.pop());Screen parent=curr();if(parent.key.equals("home"))videoOnly=false;if(parent.filter&&parent.displayVideo!=videoOnly){if(parent.filterAction!=null)parent.filterAction.run();else refresh(parent);}else render();}else finish();}
     private void refresh(Screen s){if(curr()==s&&s.refresh!=null)s.refresh.run();}
-    private boolean alive(Screen s,int g){return !closed&&stack.contains(s)&&s.generation==g;}
+    private boolean alive(Screen s,int g){return s!=null&&!closed&&stack.contains(s)&&s.generation==g;}
     private void load(Screen s,Callable<List<Row>> work){
-        if(curr()==s)remember();invalidate(s);final int g=s.generation;s.loading=true;
+        if(curr()==s)remember();invalidate(s);final int g=s.generation;s.loading=true;s.displayVideo=videoOnly;
         s.rows=new ArrayList<>(Collections.singletonList(row("loading",t("Loading…","טוען…"),t("Back to cancel","חזרה לביטול"),null)));
         if(curr()==s)render();s.future=io.submit(()->{
             try{List<Row> result=work.call();main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=result;
@@ -131,7 +152,7 @@ public final class HomeActivity extends Activity {
         if(original.filter)menuItem(menu,"video",videoOnly?t("Show audio & video","הצג אודיו ווידאו"):t("Video only","וידאו בלבד"),()->{videoOnly=!videoOnly;if(original.filterAction!=null)original.filterAction.run();else refresh(original);});
         if(original.refresh!=null)menuItem(menu,"retry",t("Refresh","רענן"),()->refresh(original));
         if(!original.key.equals("settings"))menuItem(menu,"settings",t("Settings","הגדרות"),this::settings);
-        if(!original.key.equals("home"))menuItem(menu,"home",t("Home","בית"),()->{while(stack.size()>1)invalidate(stack.pop());render();});
+        if(!original.key.equals("home"))menuItem(menu,"home",t("Home","בית"),()->{while(stack.size()>1)invalidate(stack.pop());videoOnly=false;render();});
         if(PlaybackService.hasActiveSession())menuItem(menu,"playing",t("Now playing","מנגן כעת"),this::returnToPlayer);
         push(menu);
     }
@@ -159,13 +180,13 @@ public final class HomeActivity extends Activity {
                     if(!alias.isEmpty())folders=catalog.folders(parent,alias,desc,video,lang);
                 }
                 if(folders.isEmpty()&&category.isEmpty())throw error;
-                if(!category.isEmpty())rows.add(categorySearch(category));
+                if(!category.isEmpty())rows.add(categorySearch(category,path,desc));
                 rows.add(row("cached",t("Saved folder catalog","מאגר תיקיות שמור"),t("Online list unavailable • Retry","הרשימה המקוונת אינה זמינה • נסה שוב"),s.refresh));
             }
             if(folders.isEmpty()){
                 folders=catalog.folders(parent,path,desc,video,lang);
                 if(folders.isEmpty()&&!category.isEmpty()){String alias=Provider.savedCategoryPath(category,path,desc);if(!alias.isEmpty())folders=catalog.folders(parent,alias,desc,video,lang);}
-                if(!category.isEmpty()&&rows.isEmpty())rows.add(categorySearch(category));
+                if(!category.isEmpty()&&rows.isEmpty())rows.add(categorySearch(category,path,desc));
                 if(!folders.isEmpty())rows.add(row("cached",t("Saved folder catalog","מאגר תיקיות שמור"),t("Online list empty • Retry","הרשימה המקוונת ריקה • נסה שוב"),s.refresh));
             }
             for(FolderData f:folders){
@@ -176,29 +197,30 @@ public final class HomeActivity extends Activity {
             }return rows;
         });};push(s);s.refresh.run();
     }
-    private Row categorySearch(String category){
+    private Row categorySearch(String category,String path,String desc){
         String label=category.equals("PARASHA")?t("Search current Parasha","חיפוש פרשת השבוע"):t("Search Moadim","חיפוש מועדי השנה");
-        return row("category-search",label,t("Provider search • alternate route","חיפוש במאגר המקוון"),()->search(category,label,"",false,false));
+        return row("category-search",label,t("Provider search • alternate route","חיפוש במאגר המקוון"),()->search(category,label,"",false,false,Provider.categoryLanguages(path,desc,languageParam())));
     }
     private void openFolder(FolderData f,int level){if(Boolean.TRUE.equals(f.TreeEdge))fileList(f.Path,f.PathDesc,Provider.folderName(f,he));else browse(f.TreeID,f.Path,f.PathDesc,Provider.folderName(f,he),level);}
     private void fileList(String path,String desc,String title){
-        Screen s=new Screen("files",title);s.filter=true;s.subtitle=desc;final List<FileData>[] cached=new List[]{null};
-        s.filterAction=()->{boolean video=videoOnly;load(s,()->{if(cached[0]==null)cached[0]=provider.files(path,desc);List<Row> rows=new ArrayList<>();for(FileData f:cached[0])if(!video||f.Video)rows.add(fileRow(f));return rows;});};
-        s.refresh=()->{cached[0]=null;s.filterAction.run();};
+        Screen s=new Screen("files",title);s.filter=true;s.subtitle=desc;final QueryCache<List<FileData>> cached=new QueryCache<>();
+        s.filterAction=()->{boolean video=videoOnly;load(s,()->{List<Row> rows=new ArrayList<>();for(FileData f:cached.get(()->provider.files(path,desc)))if(!video||f.Video)rows.add(fileRow(f));return rows;});};
+        s.refresh=()->{cached.clear();s.filterAction.run();};
         push(s);s.refresh.run();
     }
     private Row fileRow(FileData f){
-        Row r=row("m:"+f.FileName,Provider.first(f.Title,Provider.name(f,he)),duration(f.FileLength)+" • "+(f.Video?t("Audio / Video","אודיו / וידאו"):t("Audio","אודיו")),()->details(f));
+        Row r=row("m:"+f.FileName,Provider.first(f.Title,Provider.name(f,he)),(f.Video&&!f.Audio?duration(f.FileLengthVideo):duration(f.FileLength))+" • "+(f.Video?(f.Audio?t("Audio / Video","אודיו / וידאו"):t("Video","וידאו")):(f.Audio?t("Audio","אודיו"):t("Unavailable","לא זמין"))),()->details(f));
         r.bookmark=()->saveBookmark(f.FileName,new BookmarkItem(null,f));return r;
     }
     private String duration(int seconds){long n=Math.max(0,seconds);return n>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60):String.format(Locale.ROOT,"%02d:%02d",n/60,n%60);}
     private String size(int bytes){return bytes>0?String.format(Locale.ROOT,"%.1f MB",bytes/1048576.0):t("Size unavailable","גודל לא ידוע");}
     private void details(FileData f){
         Screen s=new Screen("details",Provider.first(f.Title,t("Shiur details","פרטי שיעור")));s.subtitle=Provider.name(f,he);
-        if(f.Audio||!f.Video){s.rows.add(row("audio",t("Play audio","נגן אודיו"),duration(f.FileLength)+" • "+size(f.FileSize),()->playArchive(f,false)));
+        if(f.Audio){s.rows.add(row("audio",t("Play audio","נגן אודיו"),duration(f.FileLength)+" • "+size(f.FileSize),()->playArchive(f,false)));
             s.rows.add(row("audio-download",t("Download audio","הורד אודיו"),size(f.FileSize),()->download(f,false)));}
         if(f.Video){s.rows.add(row("video",t("Play video","נגן וידאו"),(f.FileLengthVideo>0?duration(f.FileLengthVideo)+" • ":"")+size(f.FileSizeVideo),()->playArchive(f,true)));
             s.rows.add(row("video-download",t("Download video","הורד וידאו"),size(f.FileSizeVideo),()->download(f,true)));}
+        if(!f.Audio&&!f.Video)s.rows.add(row("unavailable",t("No media available","אין מדיה זמינה"),"",null));
         s.rows.add(row("bookmark",t("Save bookmark","שמור סימניה"),"",()->saveBookmark(f.FileName,new BookmarkItem(null,f))));
         push(s);
     }
@@ -230,27 +252,63 @@ public final class HomeActivity extends Activity {
         s.rows.add(row("go",t("Search","חפש"),"",()->executeSearchForm(type,title)));
     }
     private void executeSearchForm(String type,String title){if(query.trim().isEmpty()){notice(t("Enter search text","הקלד מילות חיפוש"));return;}search(type,title,query.trim(),exact,include);}
-    private void search(String type,String title,String text,boolean match,boolean includeFiles){
-        if(languageParam().isEmpty()){notice(t("Select at least one language","בחר לפחות שפה אחת"));return;}
-        final String langs=languageParam();final boolean shortOnly=shortFiles,lang=he;Screen s=new Screen("results",title);s.subtitle=text;s.filter=true;
-        final List<Provider.Hit>[] cache=new List[]{null};s.filterAction=()->{boolean video=videoOnly;load(s,()->{
-            Exception failure=null;
-            try{if(cache[0]==null)cache[0]=provider.search(type,text,langs,shortOnly,match,includeFiles,lang);}catch(Exception e){failure=e;}
-            if(cache[0]!=null&&!cache[0].isEmpty())return resultGroups(cache[0],video);
-            if((type.equals("TOPIC")||type.equals("RABBI"))&&!shortOnly){
-                List<Provider.Hit> local=catalog.searchFolders(text,langs,match,lang,video);
-                if(!local.isEmpty()){List<Row> rows=new ArrayList<>();rows.add(row("saved-search",t("Saved folder matches","תוצאות תיקיות שמורות"),failure==null?t("Online search returned no results • Retry","חיפוש מקוון ללא תוצאות • נסה שוב"):t("Online search unavailable • Retry","חיפוש מקוון אינו זמין • נסה שוב"),s.refresh));rows.addAll(resultGroups(local,video));return rows;}
-            }
+    private void search(String type,String title,String text,boolean match,boolean includeFiles){search(type,title,text,match,includeFiles,languageParam());}
+    private void search(String type,String title,String text,boolean match,boolean includeFiles,String langs){
+        if(langs.isEmpty()){notice(t("Select at least one language","בחר לפחות שפה אחת"));return;}
+        final boolean shortOnly=shortFiles,lang=he;Screen s=new Screen("results",title);s.subtitle=text;s.filter=true;
+        final QueryCache<SearchPage> cache=new QueryCache<>();
+        s.filterAction=()->{boolean video=videoOnly;load(s,()->{
+            SearchPage page=cache.get(()->searchPage(type,text,langs,shortOnly,match,includeFiles,lang));
+            List<Row> rows=new ArrayList<>();
+            if(!page.fallback.isEmpty())rows.add(row("search-note",page.fallback,t("Retry original search","נסה שוב חיפוש מקורי"),s.refresh));
+            if(video)verifySomeFolders(page);
+            rows.addAll(resultGroups(page.hits,video));
+            if(video){int unknown=0;for(Provider.Hit h:page.hits)if(Provider.needsFolderCheck(h)&&!page.failedFolderChecks.contains(h.path))unknown++;
+                if(unknown>0)rows.add(row("verify-more",t("Check more folders for video","בדוק תיקיות נוספות לווידאו"),unknown+" "+t("not yet verified","טרם נבדקו"),s.filterAction));if(!page.failedFolderChecks.isEmpty())rows.add(row("verify-errors",t("Some folders could not be checked","לא ניתן היה לבדוק חלק מהתיקיות"),t("Retry checks","נסה שוב"),()->{page.failedFolderChecks.clear();s.filterAction.run();}));}
+            return rows;
+        });};s.refresh=()->{cache.clear();s.filterAction.run();};push(s);s.refresh.run();
+    }
+    private SearchPage searchPage(String type,String text,String langs,boolean shortOnly,boolean match,boolean includeFiles,boolean lang)throws Exception{
+        Exception failure=null;List<Provider.Hit> hits=Collections.emptyList();
+        try{hits=provider.search(type,text,langs,shortOnly,match,includeFiles,lang);}catch(Exception e){failure=e;}
+        if(!hits.isEmpty())return new SearchPage(hits,"");
+        String daily=Provider.dailyArchiveTerm(type);
+        if(!daily.isEmpty()){
+            // Original daily feeds can legitimately be empty. Related archive search is not today's lesson.
+            String label=t("Daily feed unavailable • Archive results","העדכון היומי לא זמין • תוצאות מהמאגר");
+            try{hits=provider.search("TOPIC",daily,langs,false,false,false,lang);}catch(Exception ignored){}
+            if(!hits.isEmpty())return new SearchPage(hits,label);
+            List<Provider.Hit> local=catalog.searchFolders(daily,langs,false,lang,false);
+            if(!local.isEmpty())return new SearchPage(local,t("Daily feed unavailable • Saved folders","העדכון היומי לא זמין • תיקיות שמורות"));
             if(failure!=null)throw failure;
-            return Collections.emptyList();
-        });};s.refresh=()->{cache[0]=null;s.filterAction.run();};push(s);s.refresh.run();
+            return new SearchPage(Collections.emptyList(),t("Daily feed returned no items","לא נמצאו שיעורים בעדכון היומי"));
+        }
+        if((type.equals("TOPIC")||type.equals("RABBI"))&&!shortOnly){
+            List<Provider.Hit> local=catalog.searchFolders(text,langs,match,lang,false);
+            if(!local.isEmpty())return new SearchPage(local,failure==null?t("Saved folders • Online search empty","תיקיות שמורות • חיפוש מקוון ריק"):t("Saved folders • Online unavailable","תיקיות שמורות • חיפוש מקוון לא זמין"));
+        }
+        if(failure!=null)throw failure;
+        return new SearchPage(Collections.emptyList(),"");
+    }
+    private void verifySomeFolders(SearchPage page){
+        List<Provider.Hit> hits=page.hits;
+        // Only request a bounded batch during explicit Video only. Keep a checked cache so
+        // toggling filters cannot discard prior verified metadata or flood the provider.
+        int checked=0;long deadline=SystemClock.elapsedRealtime()+12000;Set<String> attempted=new HashSet<>();
+        for(Provider.Hit h:hits){
+            if(Thread.currentThread().isInterrupted()||checked>=12||SystemClock.elapsedRealtime()>=deadline)return;
+            if(!Provider.needsFolderCheck(h)||h.path==null||h.path.isEmpty()||!attempted.add(h.path)||page.failedFolderChecks.contains(h.path))continue;
+            checked++;
+            try{FolderData f=provider.findFolder(h.path,h.description);for(Provider.Hit same:hits)if(h.path.equals(same.path)&&same.file==null)same.verifiedFolder=f;}
+            catch(Exception failure){if(Thread.currentThread().isInterrupted())return;page.failedFolderChecks.add(h.path);}
+        }
     }
     private List<Row> resultGroups(List<Provider.Hit> hits,boolean video){
         Map<String,List<Provider.Hit>> groups=new TreeMap<>();
-        for(Provider.Hit h:hits){if(video&&h.file!=null&&!h.file.Video)continue;String key=(h.file==null?"0":"1")+Provider.first(h.rabbi,h.title);if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(h);}
+        for(Provider.Hit h:hits){if(video&&!Provider.verifiedVideo(h))continue;String key=(h.file==null?"0":"1")+Provider.first(h.rabbi,h.title);if(!groups.containsKey(key))groups.put(key,new ArrayList<>());groups.get(key).add(h);}
         List<Row> rows=new ArrayList<>();for(Map.Entry<String,List<Provider.Hit>> entry:groups.entrySet()){
             List<Provider.Hit> group=entry.getValue();if(group.size()==1)rows.add(hitRow(group.get(0)));
-            else rows.add(row("group:"+entry.getKey(),entry.getKey().substring(1),group.size()+" "+t("results","תוצאות"),()->{Screen s=new Screen("subset",entry.getKey().substring(1));for(Provider.Hit h:group)s.rows.add(hitRow(h));push(s);}));
+            else rows.add(row("group:"+entry.getKey(),entry.getKey().substring(1),group.size()+" "+t("results","תוצאות"),()->{Screen subset=new Screen("subset",entry.getKey().substring(1));subset.displayVideo=video;for(Provider.Hit h:group)subset.rows.add(hitRow(h));push(subset);}));
         }return rows;
     }
     private Row hitRow(Provider.Hit h){
@@ -260,11 +318,11 @@ public final class HomeActivity extends Activity {
         r.bookmark=()->resolveFolder(h,true);return r;
     }
     private void resolveFolder(Provider.Hit h,boolean bookmark){
-        Screen s=curr();busy(s,()->provider.findFolder(h.path,h.description),f->{if(videoOnly&&!Boolean.TRUE.equals(f.Video)){notice(t("No video in this folder","אין וידאו בתיקייה"));return;}if(bookmark)saveBookmark(f.Path,new BookmarkItem(f,null));else openFolder(f,2);});
+        Screen s=curr();busy(s,()->h.verifiedFolder!=null?h.verifiedFolder:provider.findFolder(h.path,h.description),f->{h.verifiedFolder=f;if(videoOnly&&!Boolean.TRUE.equals(f.Video)){notice(t("No video in this folder","אין וידאו בתיקייה"));return;}if(bookmark)saveBookmark(f.Path,new BookmarkItem(f,null));else openFolder(f,2);});
     }
     interface Result<T>{void accept(T value);}
     private <T>void busy(Screen source,Callable<T> job,Result<T> result){
-        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));io.execute(()->{try{T value=job.call();main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)notice(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Try again","נסה שוב"):t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
+        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));source.future=io.submit(()->{try{T value=job.call();main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source)notice(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Try again","נסה שוב"):t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
     }
     private boolean liveVideo=false,liveReplay=false,legacyAudio=false;
     private void liveMenu(){Screen s=new Screen("live",t("Live shiurim","שיעורים חיים"));liveMenuRows(s);push(s);}
@@ -295,6 +353,7 @@ public final class HomeActivity extends Activity {
         Screen s=new Screen("bookmarks",group==null?t("Bookmarks","סימניות"):group);s.filter=true;s.refresh=()->bookmarkRows(s,group);bookmarkRows(s,group);push(s);
     }
     private void bookmarkRows(Screen s,String group){
+        s.displayVideo=videoOnly;
         Map<String,BookmarkItem> all=store.bookmarks();Map<String,List<Map.Entry<String,BookmarkItem>>> groups=new TreeMap<>();
         for(Map.Entry<String,BookmarkItem> e:all.entrySet()){
             BookmarkItem b=e.getValue();if(b==null||b.folderData==null&&b.fileData==null)continue;
@@ -313,9 +372,9 @@ public final class HomeActivity extends Activity {
     private void deleteBookmarks(Screen s,String group,List<String> keys,String name){confirm(t("Delete bookmarks?","למחוק סימניות?"),name+" • "+keys.size(),()->busy(s,()->{store.remove(keys);return true;},ok->bookmarkRows(s,group)));}
     private void requireStorage(Runnable action,boolean write){
         if(Build.VERSION.SDK_INT<23||checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED&&(!write||checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED)){action.run();return;}
-        afterPermission=action;requestPermissions(write?new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,Manifest.permission.WRITE_EXTERNAL_STORAGE}:new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},STORAGE);
+        if(afterPermission!=null)return;afterPermission=action;permissionScreen=curr();permissionGeneration=permissionScreen.generation;requestPermissions(write?new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,Manifest.permission.WRITE_EXTERNAL_STORAGE}:new String[]{Manifest.permission.READ_EXTERNAL_STORAGE},STORAGE);
     }
-    @Override public void onRequestPermissionsResult(int request,String[] p,int[] g){super.onRequestPermissionsResult(request,p,g);if(request==STORAGE){Runnable action=afterPermission;afterPermission=null;boolean ok=g.length>0;for(int x:g)ok&=x==PackageManager.PERMISSION_GRANTED;if(ok&&action!=null)action.run();else notice(t("Storage permission required","נדרשת הרשאת אחסון"));}}
+    @Override public void onRequestPermissionsResult(int request,String[] p,int[] g){super.onRequestPermissionsResult(request,p,g);if(request==STORAGE){Runnable action=afterPermission;afterPermission=null;Screen owner=permissionScreen;permissionScreen=null;boolean ok=g.length>0;for(int x:g)ok&=x==PackageManager.PERMISSION_GRANTED;if(!alive(owner,permissionGeneration)||curr()!=owner)return;if(ok&&action!=null)action.run();else notice(t("Storage permission required","נדרשת הרשאת אחסון"));}}
     private void local(File dir){
         Screen s=new Screen("downloads",dir==null?t("Downloads","שיעורים שהורדו"):dir.getName());s.refresh=()->load(s,()->{
             List<Row> rows=new ArrayList<>();if(dir==null)rows.add(row("queue",t("Download status","מצב הורדות"),"",this::downloadQueue));
@@ -376,11 +435,11 @@ public final class HomeActivity extends Activity {
     private void uiLanguage(Screen parent){Screen s=new Screen("uilang",t("Interface language","שפת ממשק"));String[] tags={"A","H","E"},names={t("Automatic","אוטומטי"),"עברית","English"};String selected=store.app.getLanguageSetting();
         for(int i=0;i<3;i++){final String tag=tags[i];s.rows.add(row(tag,(selected.equals(tag)?"✓  ":"○  ")+names[i],"",()->{store.app.setLanguage(tag);home();settings();}));}push(s);}
     private void maybeCatalog(){if(closed||catalogChecked||!online()||!active)return;catalogChecked=true;io.execute(()->{try{Catalog.Update update=catalog.check();main.post(()->{if(!closed&&update!=null){availableUpdate=update;if(active&&curr()!=null&&curr().key.equals("home"))offerCatalog(update);}});}catch(Exception ignored){main.post(()->catalogChecked=false);}});}
-    private void checkCatalog(Screen s){if(availableUpdate!=null){offerCatalog(availableUpdate);return;}busy(s,()->catalog.check(),update->{if(update==null)notice(t("Catalog is up to date","המאגר מעודכן"));else{availableUpdate=update;offerCatalog(update);}});}
+    private void checkCatalog(Screen s){if(catalogUpdating){notice(t("Catalog update in progress","עדכון מאגר בתהליך"));return;}if(availableUpdate!=null){offerCatalog(availableUpdate);return;}busy(s,()->catalog.check(),update->{if(update==null)notice(t("Catalog is up to date","המאגר מעודכן"));else{availableUpdate=update;offerCatalog(update);}});}
     private void offerCatalog(Catalog.Update u){confirm(t("Catalog update available","עדכון המאגר זמין"),(u.bytes>0?String.format(Locale.ROOT,"%.1f MB",u.bytes/1048576.0):"")+" "+t("Download new folder catalog?","להוריד את רשימת התיקיות?"),()->updateCatalog(u));}
     private void updateCatalog(Catalog.Update u){
-        ProgressDialog d=new ProgressDialog(this);d.setTitle(t("Updating catalog","מעדכן את המאגר"));d.setIndeterminate(u.bytes<=0);d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);d.setCancelable(false);
+        if(catalogUpdating)return;catalogUpdating=true;ProgressDialog d=new ProgressDialog(this);d.setTitle(t("Updating catalog","מעדכן את המאגר"));d.setIndeterminate(u.bytes<=0);d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);d.setCancelable(false);
         java.util.concurrent.atomic.AtomicBoolean canceled=new java.util.concurrent.atomic.AtomicBoolean(false);d.setButton(DialogInterface.BUTTON_NEGATIVE,t("Cancel","בטל"),(dlg,w)->canceled.set(true));d.show();
-        io.execute(()->{try{catalog.update(u,new Catalog.Progress(){long last;public boolean canceled(){return canceled.get()||closed;}public void written(long count){long now=SystemClock.uptimeMillis();if(now-last>400){last=now;main.post(()->{if(!closed&&d.isShowing()&&u.bytes>0)d.setProgress((int)Math.min(100,count*100/u.bytes));});}}});main.post(()->{if(!closed){d.dismiss();availableUpdate=null;notice(t("Catalog updated","המאגר עודכן"));}});}catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(canceled.get()?t("Cancelled","בוטל"):t("Update failed","העדכון נכשל"));}});}});
+        io.execute(()->{try{catalog.update(u,new Catalog.Progress(){long last;public boolean canceled(){return canceled.get()||closed;}public void written(long count){long now=SystemClock.uptimeMillis();if(now-last>400){last=now;main.post(()->{if(!closed&&d.isShowing()&&u.bytes>0)d.setProgress((int)Math.min(100,count*100/u.bytes));});}}});main.post(()->{if(!closed){catalogUpdating=false;d.dismiss();availableUpdate=null;notice(t("Catalog updated","המאגר עודכן"));}});}catch(Exception e){main.post(()->{if(!closed){catalogUpdating=false;availableUpdate=null;catalogChecked=false;d.dismiss();notice(canceled.get()?t("Cancelled","בוטל"):t("Update failed","העדכון נכשל"));}});}});
     }
 }

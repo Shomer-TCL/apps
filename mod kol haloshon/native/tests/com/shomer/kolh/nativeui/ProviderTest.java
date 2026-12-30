@@ -45,7 +45,22 @@ public final class ProviderTest {
    if(i==0){expect(new ArrayList<>(a.keySet()).equals(Arrays.asList("TopicName","IncludeFiles","ExactMatch","UseHebrew","SearchLanguage")),"original topic parameter order");expect(a.get("ExactMatch").equals("1")&&a.get("IncludeFiles").equals("1"),"topic options");expect(hits.size()==2&&hits.get(0).file!=null,"file and folder search");}
    if(i==1){expect(new ArrayList<>(a.keySet()).equals(Arrays.asList("RavName","ExactMatch","UseHebrew","SearchLanguage")),"original rabbi parameter order");expect(a.get("RavName").equals("sample"),"rabbi text");expect(hits.get(0).rabbi.equals("Example Rabbi"),"rabbi schema");}
   }
-  int requestCount=ops.size();p.findFolder("qa/path","desc");p.findFolder("qa/path","desc");expect(ops.size()==requestCount+1,"deduplicated folder hydration");
+  int requestCount=ops.size();FolderData one=p.findFolder("qa/path","desc"),two=p.findFolder("qa/path","other desc");expect(ops.size()==requestCount+1,"deduplicated folder hydration");
+  expect(one!=two&&one.PathDesc.equals("desc")&&two.PathDesc.equals("other desc"),"cached canonical folder has independently owned description");
+  FileData decimal=Provider.file(parse("<FilePaths><FileName>123</FileName><Path>456</Path><description>canonical desc</description><FileSizeVideo>1234.000</FileSizeVideo><FileSize>9999999999</FileSize><FileLengthVideo>8.0</FileLengthVideo><Audio>false</Audio><Video>true</Video><Name>Legacy</Name><RavNameHeb></RavNameHeb></FilePaths>").rows.get(0),"");
+  expect(decimal.Path.equals("456")&&decimal.PathDesc.equals("canonical desc"),"preserve actual provider file path and description");
+  expect(decimal.FileSizeVideo==1234&&decimal.FileLengthVideo==8&&decimal.FileSize==Integer.MAX_VALUE,"parse decimal and bound legacy integer size fields");
+  expect(!decimal.Audio&&decimal.Video&&decimal.Name.equals("Legacy"),"honor availability and fallback name");
+  Provider duplicate=new Provider((m,a)->parse("<Result><SearchTopic><Folder>qa/a</Folder><FolderDesc>first</FolderDesc><FileName>synthetic001.mp3</FileName></SearchTopic><SearchTopic><Folder>qa/b</Folder><FolderDesc>second</FolderDesc><FileName>synthetic001.mp3</FileName></SearchTopic>"+file+"</Result>"));
+  List<Provider.Hit> refs=duplicate.search("TOPIC","x","ALL",false,false,true,false);expect(refs.size()==2&&refs.get(0).file!=refs.get(1).file,"separate underlying file for distinct search references");
+  expect(refs.get(0).file.PathDesc.equals("first")&&refs.get(1).file.PathDesc.equals("second"),"no shared description overwrite");
+  Provider.Hit unknown=new Provider.Hit();expect(Provider.needsFolderCheck(unknown)&&!Provider.verifiedVideo(unknown),"unverified folder not in video-only");
+  unknown.verifiedFolder=one;expect(!Provider.needsFolderCheck(unknown)&&Provider.verifiedVideo(unknown),"hydrated video folder admitted");
+  unknown.verifiedFolder.Video=false;expect(!Provider.verifiedVideo(unknown),"hydrated audio-only folder excluded");
+  expect(Provider.category("123456","לחיפוש לפי פרשיות השבוע").equals("PARASHA")&&Provider.category("123456","לחיפוש לפי מועדי השנה").equals("MOADIM"),"Hebrew numeric-path category roots");
+  expect(Provider.categoryLanguages("unknown","ספרדית / פרשה","ALL").equals("Spanish"),"localized category scope preserved");
+  expect(Provider.savedCategoryPath("MOADIM","unknown","אידיש / מועדים").equals("Idish|MoadeyShanaDir"),"localized saved category path");
+  expect(Provider.dailyArchiveTerm("DAFYOMI").equals("דף היומי")&&Provider.dailyArchiveTerm("HH").equals("חפץ חיים")&&Provider.dailyArchiveTerm("TOPIC").isEmpty(),"related archive fallback terms only for daily feeds");
   List<Provider.Live> live=p.live(true,false,false);expect(live.size()==2,"live selection");expect(live.get(0).locked()&&!live.get(0).accepts("wrong"),"wrong code denied");expect(live.get(1).accepts(""),"unguarded item");
   boolean denied=false;try{p.liveUri(live.get(0),"wrong");}catch(IOException e){denied=true;}expect(denied,"no media URI before code");expect(p.liveUri(live.get(0),"1234").startsWith("rtsp://www.kolhashiurim.com:1935/live/"),"native route after code only");
   expect(p.liveUri(live.get(0),"1234",true).equals("http://www.kolhashiurim.com:1935/live/qaVideo1234.mp4/Playlist.m3u8"),"source-defined HLS route");
