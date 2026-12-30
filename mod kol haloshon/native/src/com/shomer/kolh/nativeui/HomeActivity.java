@@ -45,7 +45,7 @@ public final class HomeActivity extends Activity {
         setTheme(Look.activityTheme(this));super.onCreate(state);requestWindowFeature(Window.FEATURE_NO_TITLE);
         store=new LegacyStore(this);downloads=new Downloads(this);catalog=new Catalog(this);
         store.app.getSettings();if(!getSharedPreferences("KhlPrefsFile",0).contains("localMP"))store.app.setLocalMediaPlayer(true);he=Boolean.TRUE.equals(store.app.UseHebrew());
-        home();io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
+        home();PlayerGuide.showFirst(this,he);io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
     }
     @Override protected void onResume(){super.onResume();active=true;if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
     @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
@@ -367,6 +367,7 @@ public final class HomeActivity extends Activity {
         String language=store.app.getLanguageSetting();s.rows.add(row("language",t("Interface language","שפת ממשק"),language.equals("H")?"עברית":language.equals("E")?"English":t("Automatic","אוטומטי"),()->uiLanguage(s)));
         s.rows.add(row("align",t("Right-align list text","ישר טקסט לימין"),Boolean.TRUE.equals(store.app.RightJustify())?t("On","פעיל"):t("Off","כבוי"),()->{store.app.setRightJustify(!Boolean.TRUE.equals(store.app.RightJustify()));settingsRows(s);render();}));
         s.rows.add(row("route",t("Media route","נתיב נגן"),nativeMediaRoute()?t("Native provider resolver","נתיב מקומי"):t("Compatibility route","נתיב תואם"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("nativeArchiveRoute",!nativeMediaRoute()).apply();settingsRows(s);render();}));
+        s.rows.add(row("playerguide",t("Player controls","מקשי הנגן"),"",()->PlayerGuide.show(this,he)));
         s.rows.add(row("catalog",t("Catalog update","עדכון המאגר"),availableUpdate==null?t("Check for update","בדוק עדכון"):t("Update available","עדכון זמין"),()->checkCatalog(s)));
         if(curr()==s)render();
     }

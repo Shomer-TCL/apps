@@ -38,6 +38,7 @@ public final class Journey extends Instrumentation {
  void journey()throws Exception{
   target.getSharedPreferences("KhlPrefsFile",0).edit().putString("language","E").commit();
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
+  awaitDialogTitle("Player controls");key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(300);if(currentDialogTitle("Player controls"))key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Player controls"),"first app opening player guide dismisses");check(target.getSharedPreferences("ShomerNative",0).getBoolean("playerGuide257",false),"one-time guide saved");
   injectProvider(home);
   checkCatalogFallback(home);checkWireBody();
   expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
@@ -56,12 +57,12 @@ public final class Journey extends Instrumentation {
   ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
   choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
   key(KeyEvent.KEYCODE_DPAD_RIGHT);long seekDeadline=SystemClock.uptimeMillis()+5000;while(snapshotPosition()<20000&&SystemClock.uptimeMillis()<seekDeadline)sleep(180);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek at "+videoPos);
-  Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides chrome");check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
+  Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides title");assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
   heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,900,false);key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");sameVideo(surface,media,session,videoPos,true);
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int paused=snapshotPosition();
   key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1500);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"down rotates video");sameVideo(surface,media,session,paused,false);assertPlayerLayout();
   heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,850,true);
-  int held=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_UP);sleep(500);check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&Math.abs(snapshotPosition()-held)<3000,"paused landscape fullscreen keeps timeline");
+  int held=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_UP);sleep(500);assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&Math.abs(snapshotPosition()-held)<3000,"paused landscape fullscreen keeps timeline");
   key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Paused");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");sameVideo(surface,media,session,held,false);assertPlayerLayout();
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");int playing=snapshotPosition();sleep(1300);check(snapshotPosition()>playing,"video continues along same timeline");key(KeyEvent.KEYCODE_BACK);sleep(400);
  }
@@ -148,10 +149,14 @@ public final class Journey extends Instrumentation {
  void assertPlayerLayout()throws Exception{
   AtomicReference<Boolean> okay=new AtomicReference<>(false);
   runOnMainSync(()->{try{Field f=player.getClass().getDeclaredField("bar");f.setAccessible(true);View bar=(View)f.get(player);Field c=player.getClass().getDeclaredField("controls");c.setAccessible(true);View controls=(View)c.get(player);
-    android.graphics.Rect rb=new android.graphics.Rect(),rc=new android.graphics.Rect();
-    okay.set(bar.getGlobalVisibleRect(rb)&&controls.getGlobalVisibleRect(rc)&&rb.height()>=bar.getHeight()-1&&rc.height()>=controls.getHeight()-1&&rb.height()>0&&rc.height()>0);
+    Field v=player.getClass().getDeclaredField("videoFrame");v.setAccessible(true);View frame=(View)v.get(player);
+    Field r=player.getClass().getDeclaredField("root");r.setAccessible(true);View root=(View)r.get(player);
+    android.graphics.Rect rb=new android.graphics.Rect(),rc=new android.graphics.Rect(),rv=new android.graphics.Rect();
+    okay.set(bar.getGlobalVisibleRect(rb)&&controls.getGlobalVisibleRect(rc)&&frame.getGlobalVisibleRect(rv)&&rb.height()>=bar.getHeight()-1&&rc.height()>=controls.getHeight()-1&&rb.height()>0&&rc.height()>0&&rv.width()>=root.getWidth()-1&&rv.height()>root.getHeight()/2&&rc.top>=rv.bottom-1);
+
    }catch(Exception e){throw new RuntimeException(e);}});
-  check(okay.get(),"complete controls and soft key bar visible in current layout");
+  check(okay.get(),"full-width video takes most of screen with compact timeline and softkey bar in current layout");
+  check(!textExists(player,"Full screen")&&!textExists(player,"Hold ◀")&&!textExists(player,"Rotate"),"no persistent onscreen keypad instructions");
  }
  void sameVideo(Object surface,Object media,long session,int before,boolean playing)throws Exception{
   check(playerSurface()==surface&&decoder()==media&&sessionId()==session,"same surface decoder and live session across layout");

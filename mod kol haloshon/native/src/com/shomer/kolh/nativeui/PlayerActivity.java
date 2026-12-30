@@ -13,10 +13,9 @@ import java.util.Locale;
 public final class PlayerActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private PlaybackService.Spec expected;private Look look;private boolean full,landscape,closed,started,he;
-    private TextView title,sub,state,times,help,up,left,center,right,down,overlay,softCenter;private ProgressBar progress;private LinearLayout controls,root,body,bar;private SurfaceView surface;private FrameLayout videoFrame;private SurfaceHolder attached;private long surfaceToken;
+    private TextView title,sub,state,times,softCenter;private ProgressBar progress;private LinearLayout controls,root,body,bar;private SurfaceView surface;private FrameLayout videoFrame;private SurfaceHolder attached;private long surfaceToken;
     private long id;private int pressed=-1,pressedDevice;private long pressedId,pressedTime;private int screenEpoch,keyEpoch;
     private boolean holding;private int preview=-1;private long holdStarted;
-    private final Runnable hideOverlay=()->{if(overlay!=null&&preview<0)overlay.setVisibility(View.GONE);};
     private final Runnable holdTick=new Runnable(){public void run(){
         PlaybackService.Snapshot ss=PlaybackService.snapshot;
         if(!validSeekPress(ss)){cancelPress();return;}
@@ -45,7 +44,7 @@ public final class PlayerActivity extends Activity {
     private void createView(){
         if(expected==null)return;screenEpoch++;cancelPress();PlaybackService.attachSurface(surfaceToken,null);attached=null;surfaceToken=SystemClock.elapsedRealtimeNanos();final long token=surfaceToken;
         look=new Look(this);look.systemBars(this);root=look.vertical();root.setFocusableInTouchMode(true);body=look.vertical();
-        title=look.label(expected.title,15,look.text,true);title.setPadding(look.dp(8),look.dp(4),look.dp(8),look.dp(2));title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title=look.label(expected.title,15,look.text,true);title.setPadding(look.dp(8),look.dp(4),look.dp(8),look.dp(2));title.setMaxLines(expected.video?1:2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         sub=look.label(expected.subtitle,11,look.secondary,false);sub.setPadding(look.dp(8),0,look.dp(8),look.dp(3));sub.setMaxLines(1);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if(expected.video){
             root.addView(title);root.addView(sub);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
@@ -55,25 +54,18 @@ public final class PlayerActivity extends Activity {
                 public void surfaceDestroyed(SurfaceHolder h){if(surfaceToken==token)attached=null;PlaybackService.attachSurface(token,null);}
             });
             videoFrame=new FrameLayout(this);videoFrame.setBackgroundColor(Color.BLACK);FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);videoFrame.addView(surface,vp);
-            overlay=look.label("",13,Color.WHITE,true);overlay.setGravity(Gravity.CENTER);overlay.setPadding(look.dp(8),look.dp(5),look.dp(8),look.dp(5));overlay.setBackgroundColor(0xc0000000);overlay.setVisibility(View.GONE);overlay.setFocusable(false);
-            videoFrame.addView(overlay,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
             body.addView(videoFrame,new LinearLayout.LayoutParams(-1,0,1));root.setBackgroundColor(look.page);
         }else{
             TextView glyph=look.label("♫",38,look.accent,true);glyph.setGravity(Gravity.CENTER);glyph.setContentDescription(t("Audio","אודיו"));root.addView(title);root.addView(sub);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));body.addView(glyph,new LinearLayout.LayoutParams(-1,0,1));
         }
-        controls=look.vertical();controls.setPadding(look.dp(6),look.dp(3),look.dp(6),look.dp(3));
-        state=look.label("",12,look.accent,true);state.setGravity(Gravity.CENTER);state.setMaxLines(2);controls.addView(state,new LinearLayout.LayoutParams(-1,-2));
-        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setFocusable(false);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(look.accent));progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(look.secondary));controls.addView(progress,new LinearLayout.LayoutParams(-1,look.dp(8)));
-        times=look.label("",12,look.text,false);times.setGravity(Gravity.CENTER);controls.addView(times,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout diamond=look.vertical();diamond.setGravity(Gravity.CENTER);diamond.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);diamond.setPadding(0,look.dp(2),0,0);
-        up=keyLabel("",false);down=keyLabel("",false);left=keyLabel("",false);center=keyLabel("",true);right=keyLabel("",false);
-        if(expected.video)diamond.addView(up,new LinearLayout.LayoutParams(-2,look.dp(20)));
-        LinearLayout middle=look.horizontal();middle.setGravity(Gravity.CENTER);middle.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        middle.addView(left,new LinearLayout.LayoutParams(0,look.dp(25),1));middle.addView(center,new LinearLayout.LayoutParams(0,look.dp(25),1));middle.addView(right,new LinearLayout.LayoutParams(0,look.dp(25),1));
-        diamond.addView(middle,new LinearLayout.LayoutParams(-1,-2));
-        if(expected.video)diamond.addView(down,new LinearLayout.LayoutParams(-2,look.dp(20)));
-        controls.addView(diamond,new LinearLayout.LayoutParams(-1,-2));
-        help=look.label("",10,look.secondary,false);help.setGravity(Gravity.CENTER);help.setMaxLines(2);controls.addView(help,new LinearLayout.LayoutParams(-1,-2));
+        // Keep status and elapsed/duration on one slim line above the seek bar.
+        // No on-screen keypad or instruction overlay competes with the video.
+        controls=look.vertical();controls.setPadding(look.dp(6),look.dp(1),look.dp(6),look.dp(1));
+        LinearLayout statusLine=look.horizontal();statusLine.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        state=look.label("",11,look.accent,true);state.setMaxLines(1);state.setEllipsize(android.text.TextUtils.TruncateAt.END);statusLine.addView(state,new LinearLayout.LayoutParams(0,look.dp(18),1));
+        times=look.label("",11,look.text,false);times.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);times.setSingleLine(true);statusLine.addView(times,new LinearLayout.LayoutParams(-2,look.dp(18)));
+        controls.addView(statusLine,new LinearLayout.LayoutParams(-1,-2));
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setFocusable(false);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(look.accent));progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(look.secondary));controls.addView(progress,new LinearLayout.LayoutParams(-1,look.dp(6)));
         body.addView(controls,new LinearLayout.LayoutParams(-1,-2));
         bar=look.horizontal();bar.setBackgroundColor(look.bar);bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         bar.addView(look.soft(t("Options","אפשרויות"),this::options),new LinearLayout.LayoutParams(0,look.dp(27),1));
@@ -81,30 +73,23 @@ public final class PlayerActivity extends Activity {
         bar.addView(look.soft(t("Back","חזור"),this::backPlayer),new LinearLayout.LayoutParams(0,look.dp(27),1));root.addView(bar);
         root.setContentDescription(t("Player. OK play or pause. Left right seek. Options and Back.","נגן. אישור לנגינה והשהיה. שמאל ימין לדילוג. אפשרויות וחזרה."));setContentView(root);root.requestFocus();applyLayout();renderState();
     }
-    private TextView keyLabel(String label,boolean centerKey){
-        TextView v=look.label(label,11,centerKey?look.focusText:look.text,true);v.setGravity(Gravity.CENTER);v.setFocusable(false);v.setClickable(false);v.setSingleLine(true);v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        v.setBackground(look.shape(centerKey?look.focus:look.card,centerKey?look.accent:0,5));return v;
-    }
     // Keep the existing SurfaceView attached. Fullscreen and orientation change layout only;
     // never reconstruct the player hierarchy or release/restart the MediaPlayer.
     private void applyLayout(){
         if(root==null)return;
         boolean wide=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         boolean immersive=expected.video&&full;
-        title.setVisibility(immersive?View.GONE:View.VISIBLE);sub.setVisibility(immersive||wide?View.GONE:View.VISIBLE);
-        controls.setVisibility(immersive?View.GONE:View.VISIBLE);bar.setVisibility(immersive?View.GONE:View.VISIBLE);
+        title.setVisibility(immersive||wide&&expected.video?View.GONE:View.VISIBLE);sub.setVisibility(expected.video?View.GONE:View.VISIBLE);
+        controls.setVisibility(View.VISIBLE);bar.setVisibility(View.VISIBLE);
         if(expected.video){
-            body.setOrientation(wide&&!immersive?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
-            videoFrame.setLayoutParams(wide&&!immersive?new LinearLayout.LayoutParams(0,-1,1):new LinearLayout.LayoutParams(-1,0,1));
-            controls.setLayoutParams(wide&&!immersive?new LinearLayout.LayoutParams(look.dp(130),-1):new LinearLayout.LayoutParams(-1,-2));
+            body.setOrientation(LinearLayout.VERTICAL);
+            videoFrame.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+            controls.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
         }
         if(immersive){getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        }else{getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);look.systemBars(this);if(overlay!=null)overlay.setVisibility(View.GONE);}
+        }else{getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);look.systemBars(this);}
         root.requestLayout();renderState();
-    }
-    private void showOverlay(String text){
-        if(!full||overlay==null)return;overlay.setText(text);overlay.setVisibility(View.VISIBLE);main.removeCallbacks(hideOverlay);if(preview<0)main.postDelayed(hideOverlay,1800);
     }
     private boolean seekKey(int code){return code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT;}
     private boolean validSeekPress(PlaybackService.Snapshot ss){return started&&!closed&&seekKey(pressed)&&pressedId==ss.id&&keyEpoch==screenEpoch&&ss.seekable;}
@@ -124,17 +109,13 @@ public final class PlayerActivity extends Activity {
             android.view.ViewGroup.LayoutParams current=surface.getLayoutParams();if(current.width!=w||current.height!=h)surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
         }}
         String status;
-        switch(ss.state){case PLAYING:status=t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=t("Playback unavailable • OK to retry","הנגן אינו זמין • נסה שוב");break;case COMPLETED:status=t("Finished • OK to replay","הסתיים • נגן שוב");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
+        switch(ss.state){case PLAYING:status=t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=t("Unavailable","לא זמין");break;case COMPLETED:status=t("Finished","הסתיים");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
         String mode=expected.local?t("OFFLINE","ללא רשת"):expected.live?t("LIVE","חי"):expected.video?t("VIDEO","וידאו"):t("AUDIO","אודיו");
-        state.setText(mode+" • "+status);progress.setVisibility(ss.seekable?View.VISIBLE:View.GONE);
+        state.setText(preview>=0?t("Seeking…","מדלג…"):mode+" • "+status);progress.setVisibility(ss.seekable?View.VISIBLE:View.GONE);
         String play=ss.state==PlaybackService.State.PLAYING?t("Ⅱ Pause","השהה"):ss.state==PlaybackService.State.ERROR?t("↻ Retry","נסה שוב"):t("▶ Play","נגן");
-        softCenter.setText(play);center.setText(play);up.setText(t("↑ Full screen","↑ מסך מלא"));down.setText(t("↓ Rotate","↓ סובב"));
-        left.setText(ss.seekable?"◀ 25s":"◀ —");right.setText(ss.seekable?"25s ▶":"— ▶");left.setAlpha(ss.seekable?1f:.45f);right.setAlpha(ss.seekable?1f:.45f);
+        softCenter.setText(play);
         if(ss.seekable){int shown=preview>=0?preview:ss.pos;progress.setProgress((int)Math.min(1000,(long)shown*1000/Math.max(1,ss.duration)));times.setText(clock(shown)+"   /   "+clock(ss.duration));}
         else times.setText(expected.live?t("Live stream","שידור חי"):clock(ss.pos));
-        help.setText(preview>=0?t("Release to seek","שחרר לדילוג"):ss.seekable?t("Hold ◀ / ▶ to seek","החזק ◀ / ▶ לדילוג"):t("Seeking unavailable","דילוג אינו זמין"));
-        if(preview>=0)showOverlay(t("Release to seek","שחרר לדילוג")+"  "+clock(preview)+" / "+clock(ss.duration));
-        else if(full&&ss.state==PlaybackService.State.ERROR)showOverlay(status+" · "+t("Up: exit full screen","למעלה: יציאה ממסך מלא"));
     }
     private void act(String action,int amount){if(id!=0)PlaybackService.command(id,action,amount);}
     private boolean mapped(int code){return code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU||code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2||code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER||code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT||code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN;}
@@ -154,14 +135,14 @@ public final class PlayerActivity extends Activity {
         else if(code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU)options();
         else if(seekKey(code)){
             PlaybackService.Snapshot ss=PlaybackService.snapshot;
-            if(transport&&ss.seekable){if(longSeek&&target>=0)act("seek",target);else act("jump",code==KeyEvent.KEYCODE_DPAD_LEFT?-25000:25000);showOverlay(t("Seek","דילוג")+" "+clock(longSeek?target:Math.max(0,ss.pos+(code==KeyEvent.KEYCODE_DPAD_LEFT?-25000:25000))));}
-            else showOverlay(t("Seeking unavailable","דילוג אינו זמין"));
+            if(transport&&ss.seekable){if(longSeek&&target>=0)act("seek",target);else act("jump",code==KeyEvent.KEYCODE_DPAD_LEFT?-25000:25000);}
+            else Toast.makeText(this,t("Seeking unavailable","דילוג אינו זמין"),Toast.LENGTH_SHORT).show();
         }else if(code==KeyEvent.KEYCODE_DPAD_UP&&expected.video)fullscreen();
         else if(code==KeyEvent.KEYCODE_DPAD_DOWN&&expected.video)rotate();
-        else if(transport&&(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER)){act("toggle",0);showOverlay(t("OK: Play / Pause","אישור: נגן / השהה"));}
+        else if(transport&&(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER)){act("toggle",0);}
         renderState();return true;
     }
-    private void fullscreen(){if(expected.video){cancelPress();screenEpoch++;full=!full;applyLayout();if(full)showOverlay(t("↑ Exit full screen · ↓ Rotate · OK Play/Pause","↑ יציאה ממסך מלא · ↓ סובב · אישור נגן/השהה"));}}
+    private void fullscreen(){if(expected.video){cancelPress();screenEpoch++;full=!full;applyLayout();}}
     private void rotate(){if(expected.video){cancelPress();landscape=getResources().getConfiguration().orientation!=Configuration.ORIENTATION_LANDSCAPE;setRequestedOrientation(landscape?ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}}
     private void backPlayer(){if(full)fullscreen();else exitPlayer();}
     private void options(){
@@ -178,7 +159,7 @@ public final class PlayerActivity extends Activity {
     private void switchLive(String alternate){
         if(!expected.live||!alternate.equals(Provider.alternateLiveUri(expected.source)))return;
         Intent i=new Intent(this,PlaybackService.class).putExtra("source",alternate).putExtra("key",expected.key).putExtra("title",expected.title).putExtra("subtitle",expected.subtitle).putExtra("video",expected.video).putExtra("live",true).putExtra("local",false);
-        try{expected=PlaybackService.Spec.get(i);id=0;cancelPress();if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);showOverlay(t("Connecting…","מתחבר…"));renderState();}catch(Exception e){Toast.makeText(this,t("Connection unavailable","החיבור אינו זמין"),Toast.LENGTH_SHORT).show();}
+        try{expected=PlaybackService.Spec.get(i);id=0;cancelPress();if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);renderState();}catch(Exception e){Toast.makeText(this,t("Connection unavailable","החיבור אינו זמין"),Toast.LENGTH_SHORT).show();}
     }
     private void seekDialog(){
         EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT);edit.setHint("mm:ss");
