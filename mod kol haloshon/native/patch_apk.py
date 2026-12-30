@@ -8,7 +8,8 @@ from pathlib import Path
 BASE_SHA="1a95cf2a48667d5a1c4e39b61fa41ffabe84362d027d380a3ce4d2f426b1b3fd"
 PREFIX="com.shomer.kolh.nativeui."
 OLD="com.shomer.kolh"
-LABEL="Kol Haloshon"
+DEBUG=OLD+".debug"
+LABEL="Kol Haloshon.debug"
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 import rename_package as rename
 def require(x,message):
@@ -53,10 +54,11 @@ def patch_manifest(raw):
     require(u16(raw,0)==3 and u16(raw,2)==8 and u32(raw,4)==len(raw),"unexpected manifest")
     entries=list(chunks(raw,8,len(raw)));require(u16(entries[0],0)==1,"missing pool")
     original=parse_pool(entries[0]);pool=list(original);names=["2.53","com.khl.kiosk.MainMenu","com.khl.kiosk.KhlMediaPlayer","com.khl.kiosk.BackgroundMusic"]
-    replaces=["0.1.1",PREFIX+"HomeActivity",PREFIX+"PlayerActivity",PREFIX+"PlaybackService"]
+    replaces=["2.61",PREFIX+"HomeActivity",PREFIX+"PlayerActivity",PREFIX+"PlaybackService"]
     for a,b in zip(names,replaces):
         require(pool.count(a)==1,"unexpected old string "+a);pool[pool.index(a)]=b
     require(pool.count(OLD)==1,"missing original package")
+    pool[pool.index(OLD)]=DEBUG
     label=len(pool);pool.append(LABEL)
     fore=len(pool);pool.append("android.permission.FOREGROUND_SERVICE")
     changes=original.index("configChanges")
@@ -78,7 +80,7 @@ def patch_manifest(raw):
             tag=original[u32(c,20)];attrs=attributes(c);by={original[u32(a,4)]:a for a in attrs}
             if tag=="manifest":
                 require(u32(by["versionCode"],16)==253,"unexpected old version")
-                setvalue(by["versionCode"],2);c=setattrs(c,attrs)
+                setvalue(by["versionCode"],261);c=setattrs(c,attrs)
             elif tag=="application":
                 require("label" in by,"missing label");setvalue(by["label"],label,3,label);c=setattrs(c,attrs)
             elif tag=="uses-sdk":
@@ -132,6 +134,38 @@ def descriptors(d):
     return values
 def signature(name):
     return name.upper()=="META-INF/MANIFEST.MF" or (name.upper().startswith("META-INF/") and name.upper().endswith((".SF",".RSA",".DSA",".EC")))
+def debug_dex(base,tool):
+    require(hashlib.sha256(tool.read_bytes()).hexdigest()==rename.TOOL_SHA,"wrong apktool")
+    oldpath=("/data/data/"+OLD+"/databases/").encode();newpath=("/data/data/"+DEBUG+"/databases/").encode()
+    with tempfile.TemporaryDirectory(prefix="kol-debug-identity-") as tmp:
+        decoded=Path(tmp)/"decoded";cmd=["java","-jar",str(tool)]
+        subprocess.run(cmd+["d","-f","-r",str(base),"-o",str(decoded)],check=True)
+        app=decoded/"smali/com/khl/kiosk"
+        for name,count in [("MyApp.smali",9),("DataBaseHelper.smali",1)]:
+            rename.replace_exact(app/name,oldpath,newpath,count)
+        rename.replace_exact(app/"BuildConfig.smali",b'APPLICATION_ID:Ljava/lang/String; = "'+OLD.encode()+b'"',b'APPLICATION_ID:Ljava/lang/String; = "'+DEBUG.encode()+b'"',1)
+        rename.replace_exact(decoded/"apktool.yml",b"minSdkVersion: 23",b"minSdkVersion: 9",1)
+        subprocess.run(cmd+["b","--no-apk","-f",str(decoded)],check=True)
+        dex=(decoded/"build/apk/classes.dex").read_bytes()
+        with zipfile.ZipFile(base) as z:
+            old=rename.dex_strings(z.read("classes.dex"));new=rename.dex_strings(dex)
+        before={s for s in old if s.startswith(oldpath)}|{OLD.encode()}
+        after={s.replace(oldpath,newpath) if s!=OLD.encode() else DEBUG.encode() for s in before}
+        require(len(before)==5 and old-new==before and new-old==after,"unexpected legacy DEX changes")
+        require(not any(s.startswith(oldpath) for s in new),"stable private path still present")
+        # Independent full class/method roundtrip after only exact identity replacements.
+        packed=Path(tmp)/"roundtrip.apk"
+        with zipfile.ZipFile(base) as original,zipfile.ZipFile(packed,"w") as out:
+            for e in original.infolist():
+                out.writestr(copy.copy(e),dex if e.filename=="classes.dex" else original.read(e.filename))
+        check=Path(tmp)/"check"
+        subprocess.run(cmd+["d","-f","-r",str(packed),"-o",str(check)],check=True)
+        a=decoded/"smali";b=check/"smali"
+        paths={x.relative_to(a) for x in a.rglob("*.smali")}
+        require(paths=={x.relative_to(b) for x in b.rglob("*.smali")},"changed legacy class inventory")
+        for name in paths:
+            require((a/name).read_bytes()==(b/name).read_bytes(),"changed legacy methods: "+str(name))
+        return dex
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("base",type=Path);p.add_argument("dex",type=Path);p.add_argument("out",type=Path);p.add_argument("apktool",type=Path);a=p.parse_args()
     require(not a.out.exists(),"refusing overwrite")
@@ -140,10 +174,11 @@ def main():
     require(len(classes)>=20 and len(classes)==len(set(classes)) and all(x.startswith("Lcom/shomer/kolh/nativeui/") or x=="Lcom/android/tools/r8/annotations/LambdaMethod;" for x in classes),"unexpected native class or leaked compile-only stub")
     for name in ("HomeActivity","PlayerActivity","PlaybackService"):
         require("Lcom/shomer/kolh/nativeui/"+name+";" in classes,"missing entry point "+name)
+    legacy=debug_dex(a.base.resolve(),a.apktool.resolve());rename.OLD=OLD;rename.NEW=DEBUG
     with zipfile.ZipFile(a.base) as original:
         entries=original.namelist();require(len(entries)==len(set(entries)) and "classes2.dex" not in entries,"unexpected baseline inventory")
         old_manifest=original.read("AndroidManifest.xml");manifest=patch_manifest(old_manifest)
-        replacements={"AndroidManifest.xml":manifest}
+        replacements={"AndroidManifest.xml":manifest,"classes.dex":legacy,"resources.arsc":rename.patch_resources(original.read("resources.arsc"))}
         with zipfile.ZipFile(a.out,"x") as dst:
             for item in original.infolist():
                 if not signature(item.filename):dst.writestr(copy.copy(item),replacements.get(item.filename,original.read(item.filename)))
@@ -155,6 +190,6 @@ def main():
                 if not signature(name):
                     require(dst.read(name)==replacements.get(name,original.read(name)),"changed original entry: "+name)
             require(dst.read("AndroidManifest.xml")==manifest and dst.read("classes2.dex")==native,"bad patched payload")
-    print("Native overlay verified:",len(classes),"new classes; original legacy DEX and resource package preserved; all other original assets and catalog byte-identical.")
+    print("Native overlay verified:",len(classes),"new classes; legacy DEX and resource package identity isolated; all other original assets and catalog byte-identical.")
     print("Unsigned APK",a.out.stat().st_size,hashlib.sha256(a.out.read_bytes()).hexdigest())
 if __name__=="__main__":main()
