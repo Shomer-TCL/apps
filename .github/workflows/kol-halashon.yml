@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       input_asset_id:
-        description: Exact restricted draft-release input asset ID; 965819222 selects the native 0.1.0 production offline candidate
+        description: Exact restricted draft-release input asset ID; 965819222 selects the native 0.1.1 production offline candidate
         required: true
         type: string
 permissions:
@@ -71,9 +71,9 @@ jobs:
         if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: kol-native-0.1.0-production-review-${{ github.sha }}-${{ github.run_attempt }}
+          name: kol-native-0.1.1-production-review-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-0.1.0-production-unsigned-testing.apk
+            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-0.1.1-production-unsigned-testing.apk
             ${{ runner.temp }}/kol-native-proof/proof.json
           if-no-files-found: error
           retention-days: 7

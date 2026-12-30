@@ -122,6 +122,7 @@ public final class PlaybackService extends Service {
         Integer immediate;
         synchronized(recentPositions){immediate=recentPositions.get(request.key);}
         pos=request.live?0:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
+        String stage="decoder setup";
         try{
             player=new MediaPlayer();MediaPlayer p=player;
             if(Build.VERSION.SDK_INT>=21)p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());else p.setAudioStreamType(AudioManager.STREAM_MUSIC);
@@ -143,14 +144,19 @@ public final class PlaybackService extends Service {
                 String reason=extra==MediaPlayer.MEDIA_ERROR_IO?"io":extra==MediaPlayer.MEDIA_ERROR_TIMED_OUT?"timeout":
                     extra==MediaPlayer.MEDIA_ERROR_UNSUPPORTED?"unsupported":extra==MediaPlayer.MEDIA_ERROR_MALFORMED?"malformed":
                     what==MediaPlayer.MEDIA_ERROR_SERVER_DIED?"decoder":"playback";
-                error(reason);
+                error(diagnosticReason(request,reason,prepared?"playback":"prepare callback","MediaPlayer "+what+"/"+extra));
             }return true;});
-            p.setDataSource(request.source);p.prepareAsync();
+            stage="setDataSource";p.setDataSource(request.source);stage="prepareAsync";p.prepareAsync();
             // Bounded preparation only: once prepared, Android controls streaming buffers.
             // Do not delay successful onPrepared, and never expire an already working decoder.
-            prepareWatchdog=()->{if(matches(p,token)&&!prepared&&state==State.LOADING)error("timeout");};
+            prepareWatchdog=()->{if(matches(p,token)&&!prepared&&state==State.LOADING)error(diagnosticReason(request,"timeout","prepare watchdog","deadline "+prepareLimitMs(request.local,request.video)+"ms"));};
             work.postDelayed(prepareWatchdog,prepareLimitMs(request.local,request.video));
-        }catch(Exception e){error();}
+        }catch(Exception e){error(diagnosticReason(request,"playback",stage,e.getClass().getSimpleName()));}
+    }
+    static String diagnosticReason(Spec request,String reason,String stage,String code){
+        if(request==null||!request.live||!request.video||request.local)return reason;
+        String transport=request.source.startsWith("rtsp:")?"RTSP":"HTTP";
+        return reason+"|"+transport+" / "+(request.key.matches("~khl[0-9]+")?"alias":"legacy")+" / "+stage+" / "+code;
     }
     private boolean matches(MediaPlayer p,long g){return !destroyed&&p==player&&g==generation;}
     private void error(){error("playback");}

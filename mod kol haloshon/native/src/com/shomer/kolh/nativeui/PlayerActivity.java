@@ -132,7 +132,7 @@ public final class PlayerActivity extends Activity {
         else times.setText(expected.live?t("Live stream","שידור חי"):clock(ss.pos));
     }
     private String errorLabel(String reason){
-        switch(reason){
+        switch(reason.split("\\|",2)[0]){
             case "timeout":return t("Timed out","תם זמן ההמתנה");
             case "io":return t("Connection error","שגיאת חיבור");
             case "unsupported":return t("Unsupported media","סוג מדיה לא נתמך");
@@ -140,6 +140,9 @@ public final class PlayerActivity extends Activity {
             case "decoder":return t("Decoder error","שגיאת פענוח");
             default:return t("Unavailable","לא זמין");
         }
+    }
+    private String errorDetails(String reason){
+        int at=reason.indexOf('|');return errorLabel(reason)+(expected.live&&expected.video&&at>=0?"\n"+reason.substring(at+1):"");
     }
     private void act(String action,int amount){
         if(id==0)return;
@@ -193,7 +196,7 @@ public final class PlayerActivity extends Activity {
         if(!alternate.isEmpty()){items.add(t("Switch live connection","החלף חיבור חי"));actions.add(()->switchLive(alternate));}
         if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
         if(expected.video){items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
-        items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.state==PlaybackService.State.ERROR?errorLabel(ss.errorReason):ss.seekable?clock(ss.duration):"")).setPositiveButton(t("OK","אישור"),null).show());
+        items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.state==PlaybackService.State.ERROR?errorDetails(ss.errorReason):ss.seekable?clock(ss.duration):"")).setPositiveButton(t("OK","אישור"),null).show());
         items.add(t("Stop and return","עצור וחזור"));actions.add(this::exitPlayer);
         new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Player options","אפשרויות נגן")).setItems(items.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton(t("Back","חזור"),null).show();
     }
