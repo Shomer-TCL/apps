@@ -1,0 +1,115 @@
+package com.shomer.kolh.nativeui;
+import android.app.*;
+import android.content.*;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.io.IOException;
+import java.util.Locale;
+
+public final class PlayerActivity extends Activity {
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private PlaybackService.Spec expected;private Look look;private boolean full,landscape,closed,started,he;
+    private TextView title,sub,state,times,help;private ProgressBar progress;private LinearLayout controls;private SurfaceView surface;private SurfaceHolder attached;private long surfaceToken;
+    private long id;private int pressed=-1;private long pressedId;private int screenEpoch,keyEpoch;
+    private final Runnable update=new Runnable(){public void run(){if(closed||!started)return;renderState();main.postDelayed(this,300);}};
+    private String t(String en,String heb){return he?heb:en;}
+    @Override public void onCreate(Bundle b){
+        setTheme(Look.activityTheme(this));super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        he=Boolean.TRUE.equals(new LegacyStore(this).app.UseHebrew());Intent i=getIntent();
+        if(i.getBooleanExtra("return",false)){expected=PlaybackService.snapshot.spec;if(expected==null){finish();return;}}
+        else try{expected=PlaybackService.Spec.get(i);Intent svc=new Intent(this,PlaybackService.class).putExtras(i.getExtras());
+            if(Build.VERSION.SDK_INT>=26)startForegroundService(svc);else startService(svc);
+        }catch(Exception e){Toast.makeText(this,t("Invalid playback selection","בחירת נגן שגויה"),Toast.LENGTH_SHORT).show();finish();return;}
+        if(b!=null){full=b.getBoolean("full");landscape=b.getBoolean("landscape");}
+        createView();
+    }
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);if(i.getBooleanExtra("return",false)){PlaybackService.Spec s=PlaybackService.snapshot.spec;if(s!=null&&!s.same(expected)){expected=s;id=0;createView();}}}
+    @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("full",full);b.putBoolean("landscape",landscape);super.onSaveInstanceState(b);}
+    @Override protected void onStart(){super.onStart();started=true;main.post(update);}
+    @Override protected void onStop(){started=false;main.removeCallbacks(update);pressed=-1;if(expected!=null&&expected.video&&!isChangingConfigurations()&&!closed)PlaybackService.command(id,"pause-video",0);super.onStop();}
+    @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);PlaybackService.attachSurface(surfaceToken,null);super.onDestroy();}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);createView();}
+    private void createView(){
+        if(expected==null)return;screenEpoch++;pressed=-1;PlaybackService.attachSurface(surfaceToken,null);attached=null;surfaceToken=SystemClock.elapsedRealtimeNanos();final long token=surfaceToken;
+        look=new Look(this);look.systemBars(this);LinearLayout root=look.vertical();root.setFocusableInTouchMode(true);
+        title=look.label(expected.title,18,look.text,true);title.setPadding(look.dp(12),look.dp(8),look.dp(12),look.dp(4));title.setMaxLines(2);
+        sub=look.label(expected.subtitle,13,look.secondary,false);sub.setPadding(look.dp(12),0,look.dp(12),look.dp(6));sub.setMaxLines(2);
+        if(expected.video){
+            root.addView(title);root.addView(sub);
+            surface=new SurfaceView(this);surface.setFocusable(false);surface.getHolder().addCallback(new SurfaceHolder.Callback(){
+                public void surfaceCreated(SurfaceHolder h){if(surfaceToken!=token)return;attached=h;PlaybackService.attachSurface(token,h);}
+                public void surfaceChanged(SurfaceHolder h,int f,int w,int hgt){if(surfaceToken==token){attached=h;PlaybackService.attachSurface(token,h);}}
+                public void surfaceDestroyed(SurfaceHolder h){if(surfaceToken==token)attached=null;PlaybackService.attachSurface(token,null);}
+            });
+            root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));root.setBackgroundColor(Color.BLACK);
+        }else{
+            TextView glyph=look.label("♫",38,look.accent,true);glyph.setGravity(Gravity.CENTER);glyph.setContentDescription(t("Audio","אודיו"));root.addView(glyph,new LinearLayout.LayoutParams(-1,0,1));root.addView(title);root.addView(sub);
+        }
+        controls=look.vertical();controls.setPadding(look.dp(12),look.dp(6),look.dp(12),look.dp(8));
+        state=look.label("",14,look.accent,true);state.setGravity(Gravity.CENTER);controls.addView(state,new LinearLayout.LayoutParams(-1,look.dp(26)));
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setFocusable(false);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(look.accent));progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(look.secondary));controls.addView(progress,new LinearLayout.LayoutParams(-1,look.dp(12)));
+        times=look.label("",13,look.text,false);times.setGravity(Gravity.CENTER);controls.addView(times,new LinearLayout.LayoutParams(-1,look.dp(22)));
+        help=look.label("",12,look.secondary,false);help.setGravity(Gravity.CENTER);help.setMaxLines(2);controls.addView(help,new LinearLayout.LayoutParams(-1,-2));
+        root.addView(controls);
+        LinearLayout bar=look.horizontal();bar.setBackgroundColor(look.bar);bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        bar.addView(look.soft(t("Options","אפשרויות"),this::options),new LinearLayout.LayoutParams(0,look.dp(32),1));
+        bar.addView(look.soft(t("OK","נגן"),()->act("toggle",0)),new LinearLayout.LayoutParams(0,look.dp(32),1));
+        bar.addView(look.soft(t("Back","חזור"),this::exitPlayer),new LinearLayout.LayoutParams(0,look.dp(32),1));root.addView(bar);
+        if(expected.video&&full){title.setVisibility(View.GONE);sub.setVisibility(View.GONE);controls.setVisibility(View.GONE);bar.setVisibility(View.GONE);getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }else{getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);look.systemBars(this);}
+        root.setContentDescription(t("Player. OK play or pause. Left right seek. Options and Back.","נגן. אישור לנגינה והשהיה. שמאל ימין לדילוג. אפשרויות וחזרה."));setContentView(root);root.requestFocus();renderState();
+    }
+    private String clock(int ms){long v=Math.max(0,ms)/1000;return v>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",v/3600,v/60%60,v%60):String.format(Locale.ROOT,"%02d:%02d",v/60,v%60);}
+    private void renderState(){
+        if(expected==null||state==null)return;PlaybackService.Snapshot ss=PlaybackService.snapshot;
+        if(ss.spec==null||!expected.same(ss.spec)){state.setText(t("Connecting…","מתחבר…"));return;}
+        id=ss.id;
+        if(attached!=null&&expected.video)PlaybackService.attachSurface(surfaceToken,attached);
+        String status;
+        switch(ss.state){case PLAYING:status=t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=t("Playback unavailable • OK to retry","הנגן אינו זמין • נסה שוב");break;case COMPLETED:status=t("Finished • OK to replay","הסתיים • נגן שוב");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
+        String mode=expected.local?t("OFFLINE","ללא רשת"):expected.live?t("LIVE","חי"):expected.video?t("VIDEO","וידאו"):t("AUDIO","אודיו");
+        state.setText(mode+" • "+status);progress.setVisibility(ss.seekable?View.VISIBLE:View.GONE);
+        if(ss.seekable){progress.setProgress((int)Math.min(1000,(long)ss.pos*1000/Math.max(1,ss.duration)));times.setText(clock(ss.pos)+"   /   "+clock(ss.duration));}
+        else times.setText(expected.live?t("Live stream","שידור חי"):clock(ss.pos));
+        help.setText((ss.seekable?t("◀ −25s   OK Play/Pause   +25s ▶","◀ −25   אישור נגן/השהה   +25 ▶"):t("OK Play/Pause","אישור נגן/השהה"))+(expected.video?"\n"+t("↑ Full screen    ↓ Rotate","↑ מסך מלא    ↓ סובב"):""));
+    }
+    private void act(String action,int amount){if(id!=0)PlaybackService.command(id,action,amount);}
+    private boolean mapped(int code){return code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU||code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2||code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER||code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT||code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN;}
+    @Override public boolean onKeyDown(int code,KeyEvent e){if(mapped(code)){if(e.getRepeatCount()==0){pressed=code;pressedId=id;keyEpoch=screenEpoch;}return true;}return super.onKeyDown(code,e);}
+    @Override public boolean onKeyUp(int code,KeyEvent e){
+        if(mapped(code)){boolean ok=pressed==code&&pressedId==id&&keyEpoch==screenEpoch&&!e.isCanceled();pressed=-1;if(!ok)return true;
+            if(code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2)exitPlayer();
+            else if(code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU)options();
+            else if(code==KeyEvent.KEYCODE_DPAD_LEFT)act("jump",-25000);
+            else if(code==KeyEvent.KEYCODE_DPAD_RIGHT)act("jump",25000);
+            else if(code==KeyEvent.KEYCODE_DPAD_UP&&expected.video)fullscreen();
+            else if(code==KeyEvent.KEYCODE_DPAD_DOWN&&expected.video)rotate();
+            else if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER)act("toggle",0);
+            return true;
+        }return super.onKeyUp(code,e);
+    }
+    private void fullscreen(){if(expected.video){full=!full;createView();}}
+    private void rotate(){if(expected.video){landscape=!landscape;setRequestedOrientation(landscape?ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}}
+    private void options(){
+        PlaybackService.Snapshot ss=PlaybackService.snapshot;java.util.List<String> items=new java.util.ArrayList<>();java.util.List<Runnable> actions=new java.util.ArrayList<>();
+        items.add(t("Play / Pause","נגן / השהה"));actions.add(()->act("toggle",0));
+        if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
+        if(expected.video){items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
+        items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.seekable?clock(ss.duration):"")).setPositiveButton(t("OK","אישור"),null).show());
+        items.add(t("Stop and return","עצור וחזור"));actions.add(this::exitPlayer);
+        new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Player options","אפשרויות נגן")).setItems(items.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton(t("Back","חזור"),null).show();
+    }
+    private void seekDialog(){
+        EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT);edit.setHint("mm:ss");
+        new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Go to time (hh:mm:ss)","דלג לזמן")).setView(edit).setNegativeButton(t("Cancel","בטל"),null).setPositiveButton(t("Go","עבור"),(d,w)->{
+            try{String[] parts=edit.getText().toString().trim().split(":");long sec=0;for(String part:parts){int n=Integer.parseInt(part);if(n<0||n>99999)throw new NumberFormatException();sec=sec*60+n;}if(sec>Integer.MAX_VALUE/1000)throw new NumberFormatException();act("seek",(int)sec*1000);}catch(Exception e){Toast.makeText(this,t("Invalid time","זמן שגוי"),Toast.LENGTH_SHORT).show();}
+        }).show();
+    }
+    private void exitPlayer(){closed=true;if(id==0)stopService(new Intent(this,PlaybackService.class));else act("stop",0);finish();}
+    @Override public void onBackPressed(){exitPlayer();}
+}

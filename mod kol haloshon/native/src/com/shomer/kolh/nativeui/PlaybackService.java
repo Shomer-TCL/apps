@@ -1,0 +1,162 @@
+package com.shomer.kolh.nativeui;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.telephony.*;
+import android.view.SurfaceHolder;
+import java.io.*;
+import java.util.concurrent.*;
+
+public final class PlaybackService extends Service {
+    static final String CHANNEL="kol_playback";
+    static final int NOTIFY_ID=254;
+    static volatile PlaybackService instance;
+    static volatile Snapshot snapshot=Snapshot.empty();
+    static boolean hasActiveSession(){return snapshot.id!=0&&snapshot.state!=State.STOPPED&&snapshot.state!=State.COMPLETED;}
+    enum State { LOADING, PLAYING, PAUSED, ERROR, COMPLETED, STOPPED }
+    static final class Spec {
+        String source,key,title,subtitle;boolean video,live,local;
+        static Spec get(Intent i)throws IOException{
+            Spec s=new Spec();s.source=i.getStringExtra("source");s.key=i.getStringExtra("key");s.title=i.getStringExtra("title");s.subtitle=i.getStringExtra("subtitle");
+            s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);
+            if(s.source==null||s.key==null||s.key.isEmpty()||s.key.length()>4096||s.title==null||s.title.length()>16384||s.subtitle==null||s.subtitle.length()>16384)throw new IOException("invalid playback selection");
+            if(s.local){if(!LegacyStore.localFile(new File(s.source))||s.live)throw new IOException("invalid download");}else if(!Provider.trusted(s.source))throw new IOException("unrecognized source");
+            return s;
+        }
+        String display(){return subtitle.isEmpty()?title:subtitle+", "+title;}
+        boolean same(Spec x){return x!=null&&key.equals(x.key)&&source.equals(x.source)&&video==x.video&&live==x.live&&local==x.local;}
+    }
+    static final class Snapshot {
+        final long id;final Spec spec;final State state;final int pos,duration;final boolean seekable;
+        Snapshot(long id,Spec spec,State state,int pos,int dur,boolean seekable){this.id=id;this.spec=spec;this.state=state;this.pos=pos;duration=dur;this.seekable=seekable;}
+        static Snapshot empty(){return new Snapshot(0,null,State.STOPPED,0,0,false);}
+    }
+    private HandlerThread thread;private Handler work;private AudioManager audio;private LegacyStore store;
+    private final ExecutorService disk=Executors.newSingleThreadExecutor();
+    private volatile boolean destroyed;private MediaPlayer player;private Spec spec;private long generation;
+    private int pos,duration;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,answered,hasFocus;
+    private SurfaceHolder surface;private long surfaceToken;private int lastSaved=-1;private long lastSave;
+    private TelephonyManager telephony;private PhoneStateListener calls;
+    @Override public void onCreate(){
+        super.onCreate();instance=this;store=new LegacyStore(this);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        thread=new HandlerThread("KolPlayback",android.os.Process.THREAD_PRIORITY_AUDIO);thread.start();work=new Handler(thread.getLooper());setupCalls();
+        if(Build.VERSION.SDK_INT>=26){NotificationManager n=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);n.createNotificationChannel(new NotificationChannel(CHANNEL,"Kol Halashon playback",NotificationManager.IMPORTANCE_LOW));}
+    }
+    @Override public int onStartCommand(Intent i,int flags,int id){
+        if(i==null){stopSelf();return START_NOT_STICKY;}
+        if("toggle".equals(i.getAction())){command(snapshot.id,"toggle",0);return START_NOT_STICKY;}
+        if("stop".equals(i.getAction())){command(snapshot.id,"stop",0);return START_NOT_STICKY;}
+        final Spec request;
+        try{request=Spec.get(i);}catch(Exception e){stopSelf();return START_NOT_STICKY;}
+        startForeground(NOTIFY_ID,notification(request,State.LOADING));
+        work.post(()->start(request));return START_NOT_STICKY;
+    }
+    private Notification notification(Spec s,State state){
+        Intent open=new Intent(this,PlayerActivity.class).putExtra("return",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent show=PendingIntent.getActivity(this,1,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent toggle=PendingIntent.getService(this,2,new Intent(this,PlaybackService.class).setAction("toggle"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(this,3,new Intent(this,PlaybackService.class).setAction("stop"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+        b.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(s.title).setContentText(s.subtitle).setContentIntent(show).setOnlyAlertOnce(true).setOngoing(state==State.LOADING||state==State.PLAYING);
+        b.addAction(state==State.PLAYING?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,state==State.PLAYING?"Pause":"Play",toggle);
+        b.addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop);
+        return b.build();
+    }
+    private void updateNotification(){if(destroyed||spec==null)return;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFY_ID,notification(spec,state));}catch(RuntimeException ignored){}}
+    private final AudioManager.OnAudioFocusChangeListener focusChange=change->{if(work!=null)work.post(()->{
+        if(change==AudioManager.AUDIOFOCUS_GAIN){hasFocus=true;if(focusResume&&wantPlay&&!answered){focusResume=false;startPlay();}}
+        else if(change==AudioManager.AUDIOFOCUS_LOSS){hasFocus=false;focusResume=false;wantPlay=false;pauseInternal();save(false);}
+        else if(change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT||change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK){hasFocus=false;focusResume=state==State.PLAYING&&wantPlay;pauseInternal();save(false);}
+    });};
+    private boolean takeFocus(){if(hasFocus)return true;if(audio==null)return true;hasFocus=audio.requestAudioFocus(focusChange,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;return hasFocus;}
+    private void abandonFocus(){if(audio!=null){try{audio.abandonAudioFocus(focusChange);}catch(RuntimeException ignored){}}hasFocus=false;}
+    private void setupCalls(){
+        if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)return;
+        try{telephony=(TelephonyManager)getSystemService(TELEPHONY_SERVICE);if(telephony==null)return;
+            calls=new PhoneStateListener(){@Override public void onCallStateChanged(int call,String ignored){if(work!=null)work.post(()->callState(call));}};telephony.listen(calls,PhoneStateListener.LISTEN_CALL_STATE);
+        }catch(RuntimeException ignored){}
+    }
+    private void callState(int call){
+        if(call==TelephonyManager.CALL_STATE_RINGING){ringResume=state==State.PLAYING&&wantPlay;answered=false;pauseInternal();save(false);}
+        else if(call==TelephonyManager.CALL_STATE_OFFHOOK){answered=true;ringResume=false;focusResume=false;wantPlay=false;pauseInternal();save(false);}
+        else if(call==TelephonyManager.CALL_STATE_IDLE){boolean resume=ringResume&&!answered&&wantPlay;ringResume=false;answered=false;if(resume)startPlay();}
+    }
+    private void start(Spec request){
+        if(destroyed)return;
+        if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();return;}
+        save(false);releasePlayer();spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
+        final long token=generation;prepared=false;wantPlay=true;focusResume=false;ringResume=false;answered=false;state=State.LOADING;duration=0;
+        pos=request.live?0:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();
+        try{
+            player=new MediaPlayer();MediaPlayer p=player;
+            if(Build.VERSION.SDK_INT>=21)p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());else p.setAudioStreamType(AudioManager.STREAM_MUSIC);
+            if(request.video&&surface!=null)p.setDisplay(surface);
+            p.setOnPreparedListener(m->{if(!matches(m,token))return;prepared=true;
+                try{duration=Math.max(0,m.getDuration());if(duration>0&&pos>=duration-10000)pos=0;if(!request.live&&pos>0&&duration>0)m.seekTo(Math.min(pos,duration-1));}
+                catch(RuntimeException err){duration=0;pos=0;}
+                if(wantPlay)startPlay();else{state=State.PAUSED;publish();}work.removeCallbacks(tick);work.post(tick);
+            });
+            p.setOnCompletionListener(m->{if(!matches(m,token))return;pos=0;state=State.COMPLETED;save(true);publish();releasePlayer();abandonFocus();stopForeground(true);});
+            p.setOnErrorListener((m,what,extra)->{if(matches(m,token))error();return true;});
+            p.setDataSource(request.source);p.prepareAsync();
+            work.postDelayed(()->{if(generation==token&&!prepared&&state==State.LOADING)error();},25000);
+        }catch(Exception e){error();}
+    }
+    private boolean matches(MediaPlayer p,long g){return !destroyed&&p==player&&g==generation;}
+    private void error(){state=State.ERROR;wantPlay=false;save(false);releasePlayer();abandonFocus();publish();updateNotification();stopForeground(true);}
+    private void startPlay(){
+        if(!prepared||player==null||answered||ringResume)return;
+        if(spec.video&&surface==null){state=State.PAUSED;publish();return;}
+        if(!takeFocus()){state=State.PAUSED;publish();return;}
+        try{player.start();state=State.PLAYING;publish();updateNotification();}catch(RuntimeException e){error();}
+    }
+    private void pauseInternal(){
+        if(!prepared||player==null)return;
+        try{if(player.isPlaying())player.pause();pos=Math.max(0,player.getCurrentPosition());state=State.PAUSED;publish();updateNotification();}catch(RuntimeException ignored){}
+    }
+    private void seek(int value){
+        if(!prepared||player==null||spec.live||duration<=0)return;
+        try{pos=Math.max(0,Math.min(duration-1,value));player.seekTo(pos);publish();}catch(RuntimeException ignored){}
+    }
+    private void publish(){snapshot=new Snapshot(generation,spec,state,pos,duration,prepared&&spec!=null&&!spec.live&&duration>0);}
+    private final Runnable tick=new Runnable(){public void run(){if(destroyed||!prepared||player==null)return;
+      try{pos=Math.max(0,player.getCurrentPosition());if(duration<=0&&!spec.live)duration=Math.max(0,player.getDuration());publish();if(state==State.PLAYING&&SystemClock.uptimeMillis()-lastSave>=30000)save(false);}
+      catch(RuntimeException ignored){}work.postDelayed(this,state==State.PLAYING?500:1500);
+    }};
+    private void save(boolean completed){
+        if(spec==null||spec.live||!prepared&&!completed)return;
+        int value=completed||duration>0&&duration-pos<=10000?0:Math.max(0,pos);
+        if(value==lastSaved)return;lastSaved=value;lastSave=SystemClock.uptimeMillis();String key=spec.key,display=spec.display();
+        try{disk.execute(()->{try{store.savePosition(key,display,value);}catch(Exception ignored){}});}catch(RejectedExecutionException ignored){}
+    }
+    private void releasePlayer(){if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
+    static void command(long id,String name,int amount){PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->s.act(id,name,amount));}
+    private void act(long id,String name,int amount){
+        if(destroyed||id!=generation||spec==null)return;
+        if(name.equals("toggle")){if(state==State.ERROR||state==State.COMPLETED){start(spec);mainForeground();return;}wantPlay=!wantPlay;focusResume=false;ringResume=false;
+            if(wantPlay)startPlay();else{pauseInternal();save(false);}return;}
+        if(name.equals("seek"))seek(amount);
+        else if(name.equals("jump"))seek(pos+amount);
+        else if(name.equals("pause-video")&&spec.video){wantPlay=false;pauseInternal();save(false);}
+        else if(name.equals("retry")){start(spec);mainForeground();}
+        else if(name.equals("stop")){pauseInternal();save(false);wantPlay=false;state=State.STOPPED;publish();releasePlayer();abandonFocus();stopForeground(true);stopSelf();}
+    }
+    private void mainForeground(){if(spec!=null)startForeground(NOTIFY_ID,notification(spec,state));}
+    static void attachSurface(long token,SurfaceHolder h){
+        PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->{
+            if(h==null&&s.surfaceToken!=token)return;if(s.surfaceToken==token&&s.surface==h)return;s.surface=h;s.surfaceToken=token;
+            if(s.player!=null&&s.spec!=null&&s.spec.video){try{s.player.setDisplay(h);if(h!=null&&s.wantPlay&&s.state==State.PAUSED)s.startPlay();}catch(RuntimeException ignored){}}
+        });
+    }
+    @Override public IBinder onBind(Intent i){return null;}
+    @Override public void onDestroy(){
+        destroyed=true;if(telephony!=null&&calls!=null)try{telephony.listen(calls,PhoneStateListener.LISTEN_NONE);}catch(RuntimeException ignored){}
+        if(work!=null)work.post(()->{save(false);releasePlayer();abandonFocus();disk.shutdown();if(instance==this){instance=null;if(snapshot.state!=State.COMPLETED&&snapshot.state!=State.ERROR)snapshot=Snapshot.empty();}thread.quitSafely();});
+        stopForeground(true);super.onDestroy();
+    }
+}

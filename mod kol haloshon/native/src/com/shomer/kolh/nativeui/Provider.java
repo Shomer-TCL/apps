@@ -1,0 +1,183 @@
+package com.shomer.kolh.nativeui;
+import android.net.Uri;
+import android.util.Xml;
+import com.khl.kiosk.*;
+import org.xmlpull.v1.XmlPullParser;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.Charset;
+import java.util.*;
+
+final class Provider {
+    static final String API="http://api.kolhalashon.com/";
+    static final String SOAP=API+"WebSrv/iPhoneServices.asmx";
+    static final String NAMESPACE="http://kol.kolhl.com/";
+    private static final Charset UTF8=Charset.forName("UTF-8");
+    private static final Set<String> HOSTS=new HashSet<>(Arrays.asList("api.kolhalashon.com","www.kolhalashon.com","kolhalashon.com","www.kolhashiurim.com","kolhashiurim.com","mp4.kolhashiurim.com"));
+    static class Record {
+        final String type; final Map<String,String> data;
+        Record(String type,Map<String,String> data){this.type=type;this.data=data;}
+        String get(String k){String s=data.get(k.toLowerCase(Locale.ROOT));return s==null||s.equals("anyType{}")?"":s;}
+        boolean has(String k){return data.containsKey(k.toLowerCase(Locale.ROOT));}
+        boolean yes(String k){return get(k).equalsIgnoreCase("true")||get(k).equals("1");}
+        int number(String k){try{return Integer.parseInt(get(k));}catch(Exception e){return 0;}}
+    }
+    static class Response {final List<Record> rows=new ArrayList<>();final List<String> live=new ArrayList<>();}
+    static class Frame {
+        final String name; final Map<String,String> fields=new LinkedHashMap<>();final StringBuilder text=new StringBuilder();
+        boolean children;
+        Frame(String n){name=n;}
+    }
+    static Response parse(InputStream input)throws Exception {
+        XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);
+        p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(input,"UTF-8");
+        ArrayDeque<Frame> stack=new ArrayDeque<>();Response r=new Response();
+        for(int t=p.getEventType();t!=XmlPullParser.END_DOCUMENT;t=p.next()){
+            if(t==XmlPullParser.DOCDECL)throw new IOException("unsupported XML declaration");
+            if(t==XmlPullParser.START_TAG){
+                if(stack.size()>64)throw new IOException("invalid provider response");
+                stack.push(new Frame(p.getName()));
+            }else if(t==XmlPullParser.TEXT||t==XmlPullParser.CDSECT){
+                if(!stack.isEmpty()){Frame f=stack.peek();if(f.text.length()+p.getText().length()>131072)throw new IOException("provider field too large"); f.text.append(p.getText());}
+            }else if(t==XmlPullParser.END_TAG){
+                Frame f=stack.pop();String s=f.text.toString().trim();String n=f.name.toLowerCase(Locale.ROOT);
+                if(n.equals("fault"))throw new IOException("provider service returned an error");
+                if(!f.children){
+                    if(!stack.isEmpty()){Frame parent=stack.peek();parent.fields.put(n,s);}
+                    if(s.contains(";")&&s.split(";",-1).length>=2 &&(n.equals("string")||n.equals("item")||n.endsWith("result")))r.live.add(s);
+                }else{
+                    if(!f.fields.isEmpty()){
+                        Record record=new Record(f.name,f.fields);
+                        if(record.has("TreeID")||record.has("FileName")||record.has("Folder"))r.rows.add(record);
+                    }
+                }
+                if(!stack.isEmpty())stack.peek().children=true;
+                if(r.rows.size()>250000||r.live.size()>25000)throw new IOException("provider response exceeds safe limit");
+            }
+        }
+        return r;
+    }
+    static String xml(String s){return (s==null?"":s).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;");}
+    static String encode(String s) throws IOException {return URLEncoder.encode(s==null?"":s,"UTF-8");}
+    static Map<String,String> args(String...kv){Map<String,String> m=new LinkedHashMap<>();for(int i=0;i<kv.length;i+=2)m.put(kv[i],kv[i+1]);return m;}
+    static InputStream bounded(InputStream input,long max) {
+        return new FilterInputStream(input){ long readCount;void add(int n)throws IOException{if(n>0&&(readCount+=n)>max)throw new IOException("provider response exceeds safe limit");}
+            public int read()throws IOException{int b=super.read();if(b!=-1)add(1);return b;}
+            public int read(byte[] buff,int off,int len)throws IOException{int n=super.read(buff,off,len);add(n);return n;}};
+    }
+    static boolean trusted(String value) {
+        try{URI u=new URI(value);String host=u.getHost(),scheme=u.getScheme();
+            return host!=null && u.getUserInfo()==null && scheme!=null && HOSTS.contains(host.toLowerCase(Locale.ROOT)) &&
+                    (scheme.equalsIgnoreCase("https")||scheme.equalsIgnoreCase("http")||scheme.equalsIgnoreCase("rtsp")) &&
+                    (u.getPort()==-1||u.getPort()==80||u.getPort()==443||u.getPort()==1935);
+        }catch(Exception x){return false;}
+    }
+    static HttpURLConnection connection(String address)throws Exception {
+        if(!trusted(address)||address.toLowerCase(Locale.ROOT).startsWith("rtsp:"))throw new IOException("unrecognized provider route");
+        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
+        c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setInstanceFollowRedirects(false);return c;
+    }
+    // Fixed operation set, no external URL/address entry point.
+    static final Set<String> METHODS=new HashSet<>(Arrays.asList("GetFolderChildrenList","GetFolderChildrenListByPath","GetFilesForPath","GetFolderRowFromPath","SearchTopic","SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParasha","SearchParashaShort","SearchMoadim","SearchMoadimShort","SearchHH","GetLiveVideoListWithAccessCode2","GetNewLiveAudioList2","GetLiveAudioList2"));
+    Response soap(String method,Map<String,String> args)throws Exception{
+        if(!METHODS.contains(method))throw new IOException("unsupported operation");
+        StringBuilder b=new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><").append(method).append(" xmlns=\"").append(NAMESPACE).append("\">");
+        for(Map.Entry<String,String> a:args.entrySet())b.append('<').append(a.getKey()).append('>').append(xml(a.getValue())).append("</").append(a.getKey()).append('>');
+        b.append("</").append(method).append("></soap:Body></soap:Envelope>");
+        byte[] bytes=b.toString().getBytes(UTF8);
+        HttpURLConnection c=connection(SOAP);
+        try{
+            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml; charset=utf-8");
+            c.setRequestProperty("SOAPAction","\""+NAMESPACE+method+"\"");c.setFixedLengthStreamingMode(bytes.length);
+            try(OutputStream out=c.getOutputStream()){out.write(bytes);}
+            if(c.getResponseCode()!=200)throw new IOException("provider service unavailable");
+            try(InputStream input=bounded(c.getInputStream(),16L*1024*1024)){return parse(input);}
+        }finally{c.disconnect();}
+    }
+    static FileData file(Record r,String path){
+        FileData d=new FileData();d.FileName=r.get("FileName");d.Title=r.get("Title");d.Name=r.has("RavNameHeb")?r.get("RavNameHeb"):r.get("Name");
+        d.Name_English=r.has("RavNameEng")?r.get("RavNameEng"):r.get("Name_English");d.RavID=r.get("RavID");
+        d.FileLength=r.number("FileLength");d.FileLengthVideo=r.number("FileLengthVideo");d.FileSize=r.number("FileSize");d.FileSizeVideo=r.number("FileSizeVideo");
+        d.Order=r.number("Order");d.TreeID=r.number("TreeID");d.Position=r.number("Position");d.Video=r.yes("Video");d.Audio=!r.has("Audio")||r.yes("Audio");d.HD=r.yes("HdVideo");d.Marker=r.yes("Marker");d.HasContent=r.yes("HasContent");d.IsLink=r.yes("IsLink");d.PathDesc=path;return d;
+    }
+    static FolderData folder(Record r,String parent){
+        FolderData d=new FolderData();d.TreeID=r.number("TreeID");d.ParentID=r.number("ParentID");d.Order=r.number("Order");d.NumberOfLeaves=r.number("NumberOfLeaves");d.NumberOfLeavesVideo=r.number("NumberOfLeavesVideo");d.Path=r.get("Path");d.Prompt=r.get("Prompt");d.PromptDesc=r.get("PromptDesc");d.PromptDescEnglish=r.get("PromptDescEnglish");d.Video=r.yes("Video");d.Audio=true;d.TreeEdge=r.yes("TreeEdge");d.IsLink=r.yes("IsLink");d.PathDesc=parent;return d;
+    }
+    static String first(String...values){for(String v:values)if(v!=null&&!v.isEmpty())return v;return "";}
+    static String folderName(FolderData d,boolean he){return he?first(d.PromptDesc,d.PromptDescEnglish,d.Prompt):first(d.PromptDescEnglish,d.PromptDesc,d.Prompt);}
+    static String name(FileData d,boolean he){return he?first(d.Name,d.Name_English,"Kol Halashon"):first(d.Name_English,d.Name,"Kol Halashon");}
+    static String appendPath(String a,String b){return a==null||a.isEmpty()?b:a+" / "+b;}
+    List<FolderData> folders(int id,String path,String parent,boolean video,boolean he)throws Exception{
+        Response r=soap("GetFolderChildrenList",args("ParentID",String.valueOf(id),"OnlyVideo",video?"1":"0"));
+        if(r.rows.isEmpty()&&path!=null&&!path.isEmpty())r=soap("GetFolderChildrenListByPath",args("ParentPath",path,"OnlyVideo",video?"1":"0"));
+        List<FolderData> list=new ArrayList<>();
+        for(Record rec:r.rows)if(rec.has("TreeID")&&rec.has("Path")){FolderData d=folder(rec,parent);d.PathDesc=appendPath(parent,folderName(d,he));list.add(d);}
+        return list;
+    }
+    List<FileData> files(String path,String desc)throws Exception{
+        List<FileData> list=new ArrayList<>();for(Record r:soap("GetFilesForPath",args("FilePath",path)).rows)if(!r.get("FileName").isEmpty())list.add(file(r,desc));return list;
+    }
+    private final Map<String,FolderData> pathCache=new LinkedHashMap<String,FolderData>(64,0.75f,true){protected boolean removeEldestEntry(Map.Entry<String,FolderData> e){return size()>256;}};
+    FolderData findFolder(String path,String desc)throws Exception{
+        synchronized(pathCache){FolderData hit=pathCache.get(path);if(hit!=null)return hit;}
+        Response r=soap("GetFolderRowFromPath",args("FolderPath",path));
+        for(Record rec:r.rows)if(rec.has("TreeID")&&rec.has("Path")){FolderData d=folder(rec,desc);synchronized(pathCache){pathCache.put(path,d);}return d;}
+        throw new IOException("folder no longer available");
+    }
+    static class Hit {String title,path,description,rabbi;FileData file;}
+    List<Hit> search(String type,String text,String languages,boolean shortFiles,boolean exact,boolean include,boolean he)throws Exception{
+        String method;
+        switch(type){case "TOPIC":method="SearchTopic";break;case "RABBI":method="SearchRabbi";break;case "DAFYOMI":method="SearchDafYomi";break;case "PARASHA":method="SearchParasha";break;case "MOADIM":method="SearchMoadim";break;case "HH":method="SearchHH";break;default:throw new IOException("unknown search");}
+        if(shortFiles&&(type.equals("TOPIC")||type.equals("PARASHA")||type.equals("MOADIM")))method+="Short";
+        Map<String,String> params=args("UseHebrew",he?"1":"0","SearchLanguage",languages);
+        if(type.equals("TOPIC")){params.put("TopicName",text);params.put("IncludeFiles",include?"1":"0");params.put("ExactMatch",exact?"1":"0");}
+        if(type.equals("RABBI")){params.put("RavName",text);params.put("ExactMatch",exact?"1":"0");}
+        Response res=soap(method,params);Map<String,FileData> files=new LinkedHashMap<>();List<Hit> hits=new ArrayList<>();Set<String> used=new HashSet<>();
+        for(Record r:res.rows)if(!r.type.equalsIgnoreCase("SearchTopic")&&!r.type.equalsIgnoreCase("SearchRabbi")&&!r.get("FileName").isEmpty())files.put(r.get("FileName"),file(r,r.get("FolderDesc")));
+        for(Record r:res.rows)if(r.type.equalsIgnoreCase("SearchTopic")||r.type.equalsIgnoreCase("SearchRabbi")||r.has("Folder")){
+            Hit h=new Hit();h.file=files.get(r.get("FileName"));h.path=r.get("Folder");h.description=r.get("FolderDesc");
+            h.rabbi=he?first(r.get("HebrewSearchName"),r.get("EnglishSearchName"),r.get("PromptName")):first(r.get("EnglishSearchName"),r.get("HebrewSearchName"),r.get("PromptName"));
+            h.title=h.file!=null?first(h.file.Title,h.rabbi):first(r.get("PromptName"),h.description,h.rabbi);
+            if(h.file!=null){h.file.PathDesc=h.description;h.rabbi=name(h.file,he);used.add(h.file.FileName);}
+            if(h.file!=null||!h.path.isEmpty())hits.add(h);
+        }
+        // Dataset variants may return direct FileInfo rows; don't drop them.
+        for(FileData f:files.values())if(!used.contains(f.FileName)){Hit h=new Hit();h.file=f;h.title=f.Title;h.rabbi=name(f,he);h.description=f.PathDesc;hits.add(h);}
+        return hits;
+    }
+    static class Live {String id,title;private String code;boolean video,replay;
+        boolean locked(){return code!=null&&!code.isEmpty()&&!code.equals("@@@@@@");}
+        boolean accepts(String input){return !locked()||code.equals(input);}
+    }
+    List<Live> live(boolean video,boolean replay,boolean he)throws Exception{
+        Response res=soap(video?"GetLiveVideoListWithAccessCode2":"GetNewLiveAudioList2",args("Hozrim",replay?"1":"0","English",he?"0":"1"));
+        List<Live> out=new ArrayList<>();
+        for(String row:res.live){String[] fields=row.split(";",-1);if(fields.length<2||fields[1].isEmpty())continue;Live x=new Live();x.title=fields[0];x.id=fields[1];x.code=fields.length>2?fields[2]:null;x.video=video;x.replay=replay;out.add(x);}
+        return out;
+    }
+    private static String textGet(String route)throws Exception{
+        HttpURLConnection c=connection(route);
+        try{if(c.getResponseCode()!=200)throw new IOException("media resolver unavailable");
+            try(InputStream in=bounded(c.getInputStream(),16384);ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] buf=new byte[1024];for(int n;(n=in.read(buf))!=-1;)b.write(buf,0,n);return b.toString("UTF-8").trim();}
+        }finally{c.disconnect();}
+    }
+    String archiveUri(FileData d,boolean video,boolean preferNative,boolean download)throws Exception{
+        if(d.IsLocalFile||d.IsLiveFile||d.FileName==null||d.FileName.isEmpty())throw new IOException("invalid archive record");
+        String id=encode(d.FileName);String value;
+        if(preferNative)value=textGet(API+"iPhone/GetMediaURL.aspx?FileID="+id+"&FileType="+(video?"video":"audio"));
+        else value=API+"Downloads/DownloadByFileID.aspx?FileID="+id+(video?(download?"&FileType=video":"&FileType=hd"):"");
+        if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
+    }
+    // Uses only the direct provider routes already present in the authorized APK. A protected
+    // selection is admitted only after its original code check; this is not a bypass or open URL player.
+    String liveUri(Live x,String accessCode)throws Exception{
+        if(!x.accepts(accessCode))throw new IOException("invalid access code");
+        String id=x.id;if(id.length()<4)throw new IOException("invalid live record");
+        String rav=id.substring(0,4);
+        if(x.video&&!x.replay)rav=id.substring(id.length()-4);
+        if(!x.video){int i=0;while(i<id.length()-4&&!Character.isDigit(id.charAt(i)))i++;rav=i+4<id.length()?id.substring(i,i+4):"0000";}
+        String uri=x.replay?(x.video?"http://mp4.kolhashiurim.com/live/"+encode(rav)+"/"+encode(id.replace(".mp3",".mp4")):"http://www.kolhashiurim.com/MP3/live/"+encode(rav)+"/"+encode(id)):
+            "rtsp://www.kolhashiurim.com:1935/"+(x.video?"live/":"LiveAudio/")+encode(id.replace(".mp3",".mp4"));
+        if(!trusted(uri))throw new IOException("unrecognized media route");return uri;
+    }
+}
