@@ -40,7 +40,7 @@ public final class PlaybackService extends Service {
     private final ExecutorService disk=Executors.newSingleThreadExecutor();
     private volatile boolean destroyed;private MediaPlayer player;private Spec spec;private long generation;
     private int pos,duration,width,height;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,answered,hasFocus,seeking;private int queuedSeek=-1;private long seekSequence;
-    private SurfaceHolder surface;private long surfaceToken;private int lastSaved=-1;private long lastSave;
+    private SurfaceHolder surface;private long surfaceToken,surfaceResumeGeneration;private int surfaceResume=-1;private int lastSaved=-1;private long lastSave;
     private TelephonyManager telephony;private PhoneStateListener calls;
     @Override public void onCreate(){
         super.onCreate();instance=this;store=new LegacyStore(this);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -89,7 +89,7 @@ public final class PlaybackService extends Service {
     private void start(Spec request){
         if(destroyed)return;
         if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();return;}
-        save(false);releasePlayer();spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
+        save(false);releasePlayer();surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
         final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=true;focusResume=false;ringResume=false;answered=false;state=State.LOADING;duration=0;width=0;height=0;
         pos=request.live?0:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();
         try{
@@ -163,8 +163,21 @@ public final class PlaybackService extends Service {
     private void mainForeground(){if(spec!=null)startForeground(NOTIFY_ID,notification(spec,state));}
     static void attachSurface(long token,SurfaceHolder h){
         PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->{
-            if(h==null&&s.surfaceToken!=token)return;if(s.surfaceToken==token&&s.surface==h)return;s.surface=h;s.surfaceToken=token;
-            if(s.player!=null&&s.spec!=null&&s.spec.video){try{s.player.setDisplay(h);if(h!=null&&s.wantPlay&&s.state==State.PAUSED)s.startPlay();}catch(RuntimeException ignored){}}
+            if(h==null&&s.surfaceToken!=token)return;if(s.surfaceToken==token&&s.surface==h)return;
+            if(h==null&&s.surface!=null&&s.prepared&&s.spec!=null&&s.spec.video&&!s.spec.live&&s.duration>0){
+                // A genuine vendor surface recreation must not reset a seekable session.
+                // Snapshot position before detaching; keep the same decoder and user pause state.
+                try{s.surfaceResume=s.seeking?s.pos:Math.max(s.pos,s.player.getCurrentPosition());s.surfaceResumeGeneration=s.generation;}catch(RuntimeException ignored){}
+            }
+            s.surface=h;s.surfaceToken=token;
+            if(s.player!=null&&s.spec!=null&&s.spec.video){try{
+                s.player.setDisplay(h);
+                if(h!=null&&s.surfaceResume>=0&&s.surfaceResumeGeneration==s.generation&&s.prepared&&!s.spec.live){
+                    int saved=s.surfaceResume;s.surfaceResume=-1;int actual=Math.max(0,s.player.getCurrentPosition());
+                    if(!s.seeking&&actual+1500<saved)s.seek(saved);
+                }
+                if(h!=null&&s.wantPlay&&s.state==State.PAUSED)s.startPlay();
+            }catch(RuntimeException ignored){}}
         });
     }
     @Override public IBinder onBind(Intent i){return null;}
