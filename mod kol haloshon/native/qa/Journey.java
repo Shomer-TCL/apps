@@ -69,6 +69,7 @@ public final class Journey extends Instrumentation {
   check(diagnosticValue.equals("io|HTTP / alias / prepare callback / MediaPlayer 1/-1004"),"live diagnostic redacts alias value and identifies native error");
   fakeFailure(diagnosticValue);awaitText(player,"Connection error");Method details=player.getClass().getDeclaredMethod("errorDetails",String.class);details.setAccessible(true);String displayed=(String)details.invoke(player,diagnosticValue);check(displayed.contains("Connection error")&&displayed.contains("MediaPlayer 1/-1004")&&!displayed.contains("~khl1234"),"visible Details text contains classified redacted native failure");key(KeyEvent.KEYCODE_BACK);
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  checkDiagnosticExport();
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
@@ -99,6 +100,31 @@ public final class Journey extends Instrumentation {
   int duration=snapshotInt("duration");check(duration>10000,"synthetic clip length");serviceCommand("seek",duration-1500);awaitText(player,"Finished");
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
+ }
+ void checkDiagnosticExport()throws Exception{
+  key(KeyEvent.KEYCODE_F1);awaitText(home,"Export diagnostics");
+  ContentValues values=new ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"Kol-diagnostic-qa.txt");values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"text/plain");values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/KolDiagnosticQA");
+  ContentResolver resolver=target.getContentResolver();
+  Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);check(uri!=null,"test-only destination allocated");
+  try{
+   IntentFilter filter=new IntentFilter(Intent.ACTION_CREATE_DOCUMENT);filter.addCategory(Intent.CATEGORY_OPENABLE);filter.addDataType("text/plain");
+   ActivityMonitor cancel=addMonitor(filter,new ActivityResult(Activity.RESULT_CANCELED,new Intent().setData(uri)),true);
+   choose(home,"Export diagnostics");sleep(650);check(cancel.getHits()==1,"explicit create-document action");removeMonitor(cancel);
+   check(readExport(resolver,uri).isEmpty(),"cancel writes nothing");
+   ActivityMonitor save=addMonitor(filter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(uri)),true);
+   choose(home,"Export diagnostics");check(save.getHits()==1,"explicit selected destination");removeMonitor(save);
+   String text="";long deadline=SystemClock.uptimeMillis()+5000;
+   while(text.isEmpty()&&SystemClock.uptimeMillis()<deadline){sleep(150);text=readExport(resolver,uri);}
+   check(text.contains("Native-only diagnostics")&&text.contains("metadata method=GetNewLiveAudioList2")&&text.contains("metadata method=GetLiveVideoListWithAccessCode2"),"saved UTF-8 report with audio/video metadata");
+   check(text.contains("route format=audio")&&text.contains("route format=video")&&text.contains("stage=prepareAsync")&&text.contains("cache=not-used"),"saved route/stage/list evidence");
+   check(!text.contains("~khl1234")&&!text.contains("~khl4321")&&!text.contains("Synthetic video alias")&&!text.contains("Synthetic audio alias")&&!text.contains("qaAudio4321")&&!text.contains("qaVideo1234")&&!text.contains("FileID=")&&!text.contains("http://")&&!text.contains("https://"),"export omits identifiers, titles and full URLs");
+  }finally{resolver.delete(uri,null,null);}
+  key(KeyEvent.KEYCODE_BACK);
+ }
+ String readExport(ContentResolver resolver,Uri uri)throws Exception{
+  try(InputStream in=resolver.openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+   byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>65536)throw new AssertionError("unbounded diagnostic report");}return out.toString("UTF-8");
+  }
  }
  void checkWireBody()throws Exception{
   Class<?> provider=type("com.shomer.kolh.nativeui.Provider");Method body=provider.getDeclaredMethod("wireBody",String.class,Map.class);body.setAccessible(true);

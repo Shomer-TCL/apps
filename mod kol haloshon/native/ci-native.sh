@@ -50,13 +50,13 @@ test -f "$platform"
 curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar -o "$base/work/kxml2.jar"
 printf '%s  %s\n' f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2 "$base/work/kxml2.jar" | sha256sum -c
 mkdir "$base/work/host"
-javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
+javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/src/com/shomer/kolh/nativeui/Diagnostics.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
-grep -F 'PASS 80 synthetic provider contract checks' "$base/work/host-proof.txt"
+grep -F 'PASS 84 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
 # Reconstruct exact previously tested 2.60 unsigned payload; sign both with the same
-# ephemeral key below to validate the 260 -> 261 Android upgrade.
+# ephemeral key below to validate the 260 -> 262 Android upgrade.
 oldsrc="$base/work/old-debug-source"
 git init -q "$oldsrc"
 git -C "$oldsrc" fetch --depth 1 https://github.com/Shomer-TCL/apps.git 817dbdd2f5d05645f50703e7fdb0774c72e88335
@@ -194,10 +194,10 @@ printf '%s  %s\n' 5194c855c0cdcd03acf6672ca4dbd4c82aad383dbab7b70e08c4b9cadf6ed4
 "$ADB" shell 'mkdir -p /data/data/com.shomer.kolh.debug/files /sdcard/Music/KolHalashon.debug /sdcard/Movies/KolHalashon.debug; echo debug-private > /data/data/com.shomer.kolh.debug/files/upgrade-sentinel; echo debug-public > /sdcard/Music/KolHalashon.debug/upgrade.txt; echo debug-public > /sdcard/Movies/KolHalashon.debug/upgrade.txt'
 uid_before=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh.debug | tr -d '\r')
 "$ADB" install -r -g "$base/native-test.apk"
-"$ADB" shell dumpsys package com.shomer.kolh.debug | grep -F 'versionCode=261'
+"$ADB" shell dumpsys package com.shomer.kolh.debug | grep -F 'versionCode=262'
 test "$uid_before" = "$("$ADB" shell stat -c %u /data/data/com.shomer.kolh.debug | tr -d '\r')"
 "$ADB" shell cat /data/data/com.shomer.kolh.debug/files/upgrade-sentinel | grep -Fx debug-private
-echo 'PASS: exact prior 2.60 to 2.61 update kept UID and private sentinel.'
+echo 'PASS: exact prior 2.60 to 2.62 update kept UID and private sentinel.'
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
 "$ADB" shell pm path com.shomer.kolh.debug | grep -F package:
 "$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon /data/data/com.shomer.kolh/files; echo stable-sentinel > /sdcard/Music/KolHalashon/stable.txt; echo stable-sentinel > /sdcard/Movies/KolHalashon/stable.txt; echo stable-private > /data/data/com.shomer.kolh/files/private-sentinel'
@@ -248,14 +248,14 @@ done
 fence
 echo "Debug diagnostic identity conversion: external provider diagnostics intentionally not repeated; guest remains fenced."
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.61-debug-unsigned-testing.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.62-debug-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-2.61-debug-unsigned-testing.apk'
+apk=out/'shomer-kol-native-2.62-debug-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.61','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'stable_reference_sha256':'5194c855c0cdcd03acf6672ca4dbd4c82aad383dbab7b70e08c4b9cadf6ed4b8','version_code':261,'legacy_identity_isolated':True,'diagnostic_only':True,'upgrade_from_260_verified':True,'old_debug_unsigned_sha256':'941f9f552b0e377516a6c84ad1460d862ea0d33abcba1a72e34e5a719d254a80','legacy_audio_removed':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':80,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.62','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'stable_reference_sha256':'5194c855c0cdcd03acf6672ca4dbd4c82aad383dbab7b70e08c4b9cadf6ed4b8','version_code':262,'legacy_identity_isolated':True,'diagnostic_only':True,'upgrade_from_260_verified':True,'old_debug_unsigned_sha256':'941f9f552b0e377516a6c84ad1460d862ea0d33abcba1a72e34e5a719d254a80','legacy_audio_removed':True,'diagnostic_export_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':84,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3

@@ -83,6 +83,18 @@ public final class ProviderTest {
   expect(parse("<Response/>").rows.isEmpty(),"empty results");
   expect(parse("<Files><FileName>qa&amp;safe.mp3</FileName></Files>").rows.get(0).get("FileName").equals("qa&safe.mp3"),"entity decoding");
   boolean dtd=false;try{Provider.parse(new ByteArrayInputStream("<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///not-read'>]><x><FileName>&e;</FileName></x>".getBytes(StandardCharsets.UTF_8)));}catch(Exception rejected){dtd=true;}expect(dtd,"DTD rejected before entity access");
+  Diagnostics.route(false,"https://www.kolhashiurim.com:1935/LiveAudio/~khl9999?secret=private-token",true);
+  Diagnostics.route(true,"https://private-user.invalid/private-path?secret=hidden",false);
+  Diagnostics.stage(false,"prepare callback","io","MediaPlayer 1/-1004",Diagnostics.now());
+  Diagnostics.stage(true,"private-stage","private-reason","raw exception private-token",Diagnostics.now());
+  Diagnostics.metadata("GetNewLiveAudioList2",false,403,-1,Diagnostics.now(),"http-error");
+  String report=Diagnostics.report(30);
+  expect(report.contains("Native-only diagnostics")&&report.contains("Android API: 30")&&report.contains("HTTP=403"),"native-only header and status");
+  expect(report.contains("host=www.kolhashiurim.com port=1935 path_category=live-audio")&&report.contains("native=MediaPlayer 1/-1004"),"fixed route category and integer callback code");
+  expect(!report.contains("~khl9999")&&!report.contains("private-token")&&!report.contains("private-user.invalid")&&!report.contains("private-path")&&!report.contains("private-stage")&&!report.contains("private-reason"),"private inputs never exported");
+  for(int j=0;j<300;j++)Diagnostics.list(false,false,10,10,true);
+  String bounded=Diagnostics.report(30);
+  expect(bounded.length()<65536&&bounded.split("list format=", -1).length==193&&!bounded.contains("HTTP=403"),"bounded ring evicts old session events");
   System.out.println("PASS "+checks+" synthetic provider contract checks (no network or playback)");
  }
 }

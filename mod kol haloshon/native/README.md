@@ -159,3 +159,13 @@ URLs, or access codes. No playback URL was changed: both current direct stream
 paths remain unverified, and current authorized playback needs the provider's
 supported resolver. The separate archive, offline playback, and download
 features are preserved.
+
+### Debug 2.62: native-only diagnostic export
+Options in the player or Settings -> Export diagnostics opens Android's explicit
+document picker for a plain-text file. The process-local diagnostic ring retains
+up to 192 recent events, and reports omitted older events, UTC, build/API, live
+metadata method/status/count, elapsed time, list outcomes, transport, approved
+host, fixed route category and native player stage/error codes. It never records
+full URLs, IDs, titles, raw responses, headers, keys or access codes. A cancelled
+picker writes nothing; no new permission, telemetry or network request is added.
+The original hosted player is not included, and provider playback remains unverified.
