@@ -128,7 +128,7 @@ public final class PlaybackService extends Service {
     }
     private void beginSeek(int value){
         if(player==null)return;
-        try{seeking=true;long seq=++seekSequence;player.seekTo(value);
+        try{seeking=true;long seq=++seekSequence;if(Build.VERSION.SDK_INT>=26)player.seekTo((long)value,MediaPlayer.SEEK_CLOSEST);else player.seekTo(value);
             work.postDelayed(()->{if(seeking&&seq==seekSequence)completeSeek();},3000);
         }catch(RuntimeException e){seeking=false;queuedSeek=-1;if(wantPlay&&state==State.LOADING)startPlay();}
     }

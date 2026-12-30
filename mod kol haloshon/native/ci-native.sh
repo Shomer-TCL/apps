@@ -182,7 +182,7 @@ echo "PASS: both guest egress fences remain first after installation."
 # Generate original silent audio and plain-color test video locally. No external
 # music, images, video, or audio is retrieved, and no real provider URL is played.
 ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 90 -c:a libmp3lame -b:a 64k "$base/synthetic.mp3"
-ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -t 90 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart "$base/synthetic.mp4"
+ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -t 90 -c:v libx264 -profile:v baseline -g 15 -keyint_min 15 -sc_threshold 0 -pix_fmt yuv420p -movflags +faststart "$base/synthetic.mp4"
 "$ADB" shell "mkdir -p '/sdcard/Music/KolHalashon.debug/Audio QA' '/sdcard/Movies/KolHalashon.debug/Video QA'"
 "$ADB" push "$base/synthetic.mp3" '/sdcard/Music/KolHalashon.debug/Audio QA/Synthetic audio.mp3'
 "$ADB" push "$base/synthetic.mp4" '/sdcard/Movies/KolHalashon.debug/Video QA/Synthetic video.mp4'
