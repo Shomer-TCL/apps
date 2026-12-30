@@ -112,7 +112,7 @@ public final class PlayerActivity extends Activity {
         preview=(int)Math.max(0,Math.min((long)Math.max(0,ss.duration-1),(long)preview+direction*amount));
     }
     private void cancelPress(){main.removeCallbacks(holdTick);pressed=-1;holding=false;touchSession=0;preview=-1;}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)cancelPress();}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)cancelPress();else if(look!=null&&expected!=null)applyLayout();}
     private String clock(int ms){long v=Math.max(0,ms)/1000;return v>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",v/3600,v/60%60,v%60):String.format(Locale.ROOT,"%02d:%02d",v/60,v%60);}
     private void renderState(){
         if(expected==null||state==null)return;PlaybackService.Snapshot ss=PlaybackService.snapshot;

@@ -233,6 +233,8 @@ final class Provider {
         for(int attempt=0;attempt<2;attempt++){
             HttpURLConnection c=connection(route);
             try{
+                // A media URL resolver can take longer for large archives; this is a small text reply, not a media download.
+                c.setReadTimeout(60000);
                 c.setRequestProperty("Accept","text/plain, text/html;q=0.5");
                 int status=c.getResponseCode();
                 if(status>=300&&status<400&&attempt==0){

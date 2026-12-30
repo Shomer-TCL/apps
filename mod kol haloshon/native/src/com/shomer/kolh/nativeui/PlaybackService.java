@@ -45,7 +45,7 @@ public final class PlaybackService extends Service {
     private static final Map<String,Integer> recentPositions=new LinkedHashMap<String,Integer>(64,.75f,true){
         @Override protected boolean removeEldestEntry(Map.Entry<String,Integer> e){return size()>256;}
     };
-    private volatile boolean destroyed;private MediaPlayer player;private Spec spec;private long generation;
+    private volatile boolean destroyed;private Runnable prepareWatchdog;private MediaPlayer player;private Spec spec;private long generation;
     private int pos,duration,width,height;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,ringing,answered,hasFocus,seeking,buffering;private String errorReason="";private int queuedSeek=-1;private long seekSequence;
     private SurfaceHolder surface;private long surfaceToken,surfaceResumeGeneration;private int surfaceResume=-1;private int lastSaved=-1;private long lastSave;
     private TelephonyManager telephony;private PhoneStateListener calls;
@@ -112,6 +112,8 @@ public final class PlaybackService extends Service {
             boolean resume=ringResume&&!answered&&wantPlay;ringing=false;ringResume=false;answered=false;if(resume)startPlay();
         }
     }
+    static long prepareLimitMs(boolean local,boolean video){return local?25000L:video?150000L:90000L;}
+    static long seekLimitMs(boolean local){return local?3000L:30000L;}
     private void start(Spec request){
         if(destroyed)return;
         if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
@@ -125,7 +127,7 @@ public final class PlaybackService extends Service {
             if(Build.VERSION.SDK_INT>=21)p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());else p.setAudioStreamType(AudioManager.STREAM_MUSIC);
             if(request.video&&surface!=null)p.setDisplay(surface);
             p.setOnVideoSizeChangedListener((m,w,h)->{if(matches(m,token)){width=w;height=h;publish();}});
-            p.setOnPreparedListener(m->{if(!matches(m,token))return;prepared=true;buffering=false;
+            p.setOnPreparedListener(m->{if(!matches(m,token))return;clearPrepareWatchdog();prepared=true;buffering=false;
                 try{duration=Math.max(0,m.getDuration());if(duration>0&&pos>=duration-10000)pos=0;if(!request.live&&pos>0&&duration>0)seek(pos);}
                 catch(RuntimeException err){duration=0;pos=0;}
                 if(wantPlay&&!seeking&&!ringing&&!answered)startPlay();else if(!wantPlay||ringing||answered){state=State.PAUSED;publish();updateNotification();}work.removeCallbacks(tick);work.post(tick);
@@ -144,7 +146,10 @@ public final class PlaybackService extends Service {
                 error(reason);
             }return true;});
             p.setDataSource(request.source);p.prepareAsync();
-            work.postDelayed(()->{if(generation==token&&!prepared&&state==State.LOADING)error("timeout");},25000);
+            // Bounded preparation only: once prepared, Android controls streaming buffers.
+            // Do not delay successful onPrepared, and never expire an already working decoder.
+            prepareWatchdog=()->{if(matches(p,token)&&!prepared&&state==State.LOADING)error("timeout");};
+            work.postDelayed(prepareWatchdog,prepareLimitMs(request.local,request.video));
         }catch(Exception e){error();}
     }
     private boolean matches(MediaPlayer p,long g){return !destroyed&&p==player&&g==generation;}
@@ -168,7 +173,7 @@ public final class PlaybackService extends Service {
     private void beginSeek(int value){
         if(player==null)return;
         try{seeking=true;long seq=++seekSequence;if(Build.VERSION.SDK_INT>=26)player.seekTo((long)value,MediaPlayer.SEEK_CLOSEST);else player.seekTo(value);
-            work.postDelayed(()->{if(seeking&&seq==seekSequence)completeSeek();},3000);
+            work.postDelayed(()->{if(seeking&&seq==seekSequence)completeSeek();},seekLimitMs(spec.local));
         }catch(RuntimeException e){seeking=false;queuedSeek=-1;if(wantPlay&&state==State.LOADING)startPlay();}
     }
     private void completeSeek(){
@@ -188,7 +193,8 @@ public final class PlaybackService extends Service {
         synchronized(recentPositions){recentPositions.put(key,value);}
         try{disk.execute(()->{try{store.savePosition(key,display,value);}catch(Exception ignored){}});}catch(RejectedExecutionException ignored){}
     }
-    private void releasePlayer(){if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
+    private void clearPrepareWatchdog(){if(work!=null&&prepareWatchdog!=null)work.removeCallbacks(prepareWatchdog);prepareWatchdog=null;}
+    private void releasePlayer(){clearPrepareWatchdog();if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
     static void command(long id,String name,int amount){PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->s.act(id,name,amount));}
     private void act(long id,String name,int amount){
         if(destroyed||id!=generation||spec==null)return;

@@ -68,7 +68,7 @@ public final class Journey extends Instrumentation {
   long until=SystemClock.uptimeMillis()+4000;while(server()!=null&&SystemClock.uptimeMillis()<until)sleep(100);check(server()==null,"terminal service can disappear while retry remains visible");
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(sessionId()!=audioSession&&snapshotPosition()>=beforeFailure-3000,"explicit retry restarts authorized media after service removal, preserving progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
-  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
+  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");verifyPlaybackTimeouts();awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
   key(KeyEvent.KEYCODE_DPAD_RIGHT);long seekDeadline=SystemClock.uptimeMillis()+5000;while(snapshotPosition()<20000&&SystemClock.uptimeMillis()<seekDeadline)sleep(180);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek at "+videoPos);
   Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides title");assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
   heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,900,false);key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");sameVideo(surface,media,session,videoPos,true);
@@ -204,6 +204,13 @@ public final class Journey extends Instrumentation {
   java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> failed=new AtomicReference<>();h.post(()->{try{m.invoke(service,value);}catch(Throwable e){failed.set(e);}finally{done.countDown();}});
   check(done.await(5,java.util.concurrent.TimeUnit.SECONDS)&&failed.get()==null,"synthetic call state dispatched");
  }
+ void verifyPlaybackTimeouts()throws Exception{
+  Class<?> svc=type("com.shomer.kolh.nativeui.PlaybackService");
+  java.lang.reflect.Method prepare=svc.getDeclaredMethod("prepareLimitMs",boolean.class,boolean.class);prepare.setAccessible(true);
+  java.lang.reflect.Method seek=svc.getDeclaredMethod("seekLimitMs",boolean.class);seek.setAccessible(true);
+  check(((Long)prepare.invoke(null,true,true))==25000L&&((Long)prepare.invoke(null,false,true))==150000L&&((Long)prepare.invoke(null,false,false))==90000L,"remote video/audio preparation timeout extended without delaying local files");
+  check(((Long)seek.invoke(null,false))==30000L&&((Long)seek.invoke(null,true))==3000L,"remote seek waits longer than local seek");
+ }
  Object playerSurface()throws Exception{Field f=player.getClass().getDeclaredField("surface");f.setAccessible(true);return f.get(player);}
  long sessionId()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field f=service.getDeclaredField("snapshot");f.setAccessible(true);Object snap=f.get(null);Field id=snap.getClass().getDeclaredField("id");id.setAccessible(true);return id.getLong(snap);}
  Object decoder()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field f=service.getDeclaredField("instance");f.setAccessible(true);Object actual=f.get(null);Field p=service.getDeclaredField("player");p.setAccessible(true);return p.get(actual);}
@@ -217,6 +224,15 @@ public final class Journey extends Instrumentation {
 
    }catch(Exception e){throw new RuntimeException(e);}});
   check(okay.get(),"full-width video takes most of screen with compact timeline and softkey bar in current layout");
+  AtomicReference<Boolean> noStrip=new AtomicReference<>(false);
+  runOnMainSync(()->{
+    View decor=player.getWindow().getDecorView();
+    android.graphics.Point size=new android.graphics.Point();player.getWindowManager().getDefaultDisplay().getRealSize(size);
+    int[] loc=new int[2];decor.findViewById(android.R.id.content).getLocationOnScreen(loc);
+    View content=decor.findViewById(android.R.id.content);
+    noStrip.set((decor.getSystemUiVisibility()&View.SYSTEM_UI_FLAG_HIDE_NAVIGATION)!=0&&loc[1]+content.getHeight()>=size.y-2);
+  });
+  check(noStrip.get(),"content reaches physical bottom, no empty navigation strip");
   check(!textExists(player,"Full screen")&&!textExists(player,"Hold ◀")&&!textExists(player,"Rotate"),"no persistent onscreen keypad instructions");
  }
  void sameVideo(Object surface,Object media,long session,int before,boolean playing)throws Exception{

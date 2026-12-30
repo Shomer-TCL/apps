@@ -28,7 +28,7 @@ PY2
 test -f "$work/dex/classes.dex"
 python3 "$src/patch_apk.py" "$base" "$work/dex/classes.dex" "$work/native-unsigned.apk" "$apktool"
 "$tools/aapt" dump badging "$work/native-unsigned.apk" > "$work/badging.txt"
-grep -F "package: name='com.shomer.kolh.debug' versionCode='257' versionName='2.57'" "$work/badging.txt"
+grep -F "package: name='com.shomer.kolh.debug' versionCode='258' versionName='2.58'" "$work/badging.txt"
 grep -F "application-label:'Kol Haloshon.debug'" "$work/badging.txt"
 grep -F "launchable-activity: name='com.shomer.kolh.nativeui.HomeActivity'" "$work/badging.txt"
 grep -F "sdkVersion:'21'" "$work/badging.txt"

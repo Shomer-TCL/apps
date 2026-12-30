@@ -20,6 +20,8 @@ import java.util.concurrent.*;
 public final class HomeActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor io=(ThreadPoolExecutor)Executors.newFixedThreadPool(2);
+    // Playback resolution must not wait behind catalog downloads or slow list requests.
+    private final ThreadPoolExecutor mediaIo=new ThreadPoolExecutor(0,1,10,TimeUnit.SECONDS,new LinkedBlockingQueue<Runnable>());
     private final ArrayDeque<Screen> stack=new ArrayDeque<>();
     private Provider provider=new Provider();
     private LegacyStore store; private Downloads downloads; private Catalog catalog; private Look look;
@@ -70,11 +72,12 @@ public final class HomeActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();active=true;if(!downloadReceiverRegistered){IntentFilter events=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);events.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);registerReceiver(downloadEvents,events);downloadReceiverRegistered=true;}if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
     @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
-    @Override protected void onDestroy(){closed=true;io.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onDestroy(){closed=true;io.shutdownNow();mediaIo.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&look!=null)look.systemBars(this);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);remember();render();}
     private void remember(){Screen s=curr();if(s!=null&&list!=null&&!s.loading){int p=list.getSelectedItemPosition();if(p>=0&&p<s.rows.size()){s.selection=p;s.selectedId=s.rows.get(p).id;}}}
     private void push(Screen s){remember();stack.push(s);render();}
-    private void invalidate(Screen s){s.generation++;s.busy=false;if(s.future!=null)s.future.cancel(true);io.purge();}
+    private void invalidate(Screen s){s.generation++;s.busy=false;if(s.future!=null)s.future.cancel(true);io.purge();mediaIo.purge();}
     private void pop(){if(stack.size()>1){invalidate(stack.pop());Screen parent=curr();if(parent.key.equals("home"))videoOnly=false;if(parent.filter&&parent.displayVideo!=videoOnly){if(parent.filterAction!=null)parent.filterAction.run();else refresh(parent);}else render();}else finish();}
     private void refresh(Screen s){if(curr()==s&&s.refresh!=null)s.refresh.run();}
     private boolean alive(Screen s,int g){return s!=null&&!closed&&stack.contains(s)&&s.generation==g;}
@@ -321,8 +324,9 @@ public final class HomeActivity extends Activity {
         Screen s=curr();busy(s,()->h.verifiedFolder!=null?h.verifiedFolder:provider.findFolder(h.path,h.description),f->{h.verifiedFolder=f;if(videoOnly&&!Boolean.TRUE.equals(f.Video)){notice(t("No video in this folder","אין וידאו בתיקייה"));return;}if(bookmark)saveBookmark(f.Path,new BookmarkItem(f,null));else openFolder(f,2);});
     }
     interface Result<T>{void accept(T value);}
-    private <T>void busy(Screen source,Callable<T> job,Result<T> result){
-        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));source.future=io.submit(()->{try{T value=job.call();main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source)notice(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Try again","נסה שוב"):t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
+    private <T>void busy(Screen source,Callable<T> job,Result<T> result){busy(source,job,result,io);}
+    private <T>void busy(Screen source,Callable<T> job,Result<T> result,ThreadPoolExecutor executor){
+        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));source.future=executor.submit(()->{try{T value=job.call();main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source&&(executor!=mediaIo||active))result.accept(value);});}catch(Exception e){main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source)notice(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Try again","נסה שוב"):t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
     }
     private boolean liveVideo=false,liveReplay=false,legacyAudio=false;
     private void liveMenu(){Screen s=new Screen("live",t("Live shiurim","שיעורים חיים"));liveMenuRows(s);push(s);}
@@ -408,10 +412,10 @@ public final class HomeActivity extends Activity {
             main.post(()->{if(!closed){d.dismiss();notice(t("Download completed","ההורדה הושלמה"));}});}
             catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(cancelled.get()?t("Cancelled","בוטל"):t("Download failed","ההורדה נכשלה"));}});}});
     }
-    private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,nativeMediaRoute(),false),uri->launch(uri,f.FileName,title,name,video,false,false));}
+    private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,nativeMediaRoute(),false),uri->launch(uri,f.FileName,title,name,video,false,false),mediaIo);}
     private boolean nativeMediaRoute(){return getSharedPreferences("ShomerNative",0).getBoolean("nativeArchiveRoute",true);}
     private boolean liveHls(){return getSharedPreferences("ShomerNative",0).getBoolean("liveHls",true);}
-    private void playLive(Provider.Live x,String code){Screen s=curr();boolean hls=liveHls();busy(s,()->provider.liveUri(x,code,hls),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false));}
+    private void playLive(Provider.Live x,String code){Screen s=curr();boolean hls=liveHls();busy(s,()->provider.liveUri(x,code,hls),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false),mediaIo);}
     private void playLocal(File f,boolean video){try{if(!LegacyStore.localFile(f))throw new IOException();String n=f.getName(),title=n.lastIndexOf('.')>0?n.substring(0,n.lastIndexOf('.')):n;launch(f.getAbsolutePath(),n,title,f.getParentFile().getName(),video,false,true);}catch(Exception e){notice(t("File not available","הקובץ אינו זמין"));}}
     private void launch(String uri,String id,String title,String name,boolean video,boolean live,boolean local){
         Intent p=new Intent(this,PlayerActivity.class);p.putExtra("source",uri);p.putExtra("key",id);p.putExtra("title",title);p.putExtra("subtitle",name);p.putExtra("video",video);p.putExtra("live",live);p.putExtra("local",local);startActivity(p);

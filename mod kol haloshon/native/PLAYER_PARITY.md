@@ -35,3 +35,7 @@ replay and permission/path isolation checks. No real call or live media
 is fetched. Emulator/native tests not run by this audit itself: parent will
 dispatch the one integrated exact build. Physical handset playback remains
 an acceptance gate and no production promotion is requested.
+
+## Debug 2.58 follow-up
+
+The hardware feedback reported an empty bottom system navigation strip and slow initial video buffering. Keep the actual app softkeys and status/time bar; hide only the system navigation region using sticky immersive navigation throughout the native activity screens, restore it on focus/rotation, and preserve the full-screen status-bar distinction. Playback URL resolution now has a separate idle-expiring worker so catalog/list work cannot occupy it; the small provider resolver response has a 60-second read allowance. The previous 25-second app preparation watchdog now allows 150 seconds for remote video and 90 seconds for remote audio; local stays 25 seconds. Successful prepare immediately starts playback, cancels the watchdog, and retains the existing session policy. Remote seeks have a 30-second fallback instead of 3 seconds. The Android decoder and provider can still independently report network/format errors. No provider routing, authorization, codec, stream quality or external music/media test changes.
