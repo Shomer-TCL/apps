@@ -107,14 +107,15 @@ public final class Journey extends Instrumentation {
   ContentResolver resolver=target.getContentResolver();
   Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);check(uri!=null,"test-only destination allocated");
   try{
+   try(OutputStream baseline=resolver.openOutputStream(uri,"wt")){baseline.write("unchanged".getBytes("UTF-8"));}
    IntentFilter filter=new IntentFilter(Intent.ACTION_CREATE_DOCUMENT);filter.addCategory(Intent.CATEGORY_OPENABLE);filter.addDataType("text/plain");
    ActivityMonitor cancel=addMonitor(filter,new ActivityResult(Activity.RESULT_CANCELED,new Intent().setData(uri)),true);
    choose(home,"Export diagnostics");sleep(650);check(cancel.getHits()==1,"explicit create-document action");removeMonitor(cancel);
-   check(readExport(resolver,uri).isEmpty(),"cancel writes nothing");
+   check(readExport(resolver,uri).equals("unchanged"),"cancel retains exact pre-existing test bytes");
    ActivityMonitor save=addMonitor(filter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(uri)),true);
    choose(home,"Export diagnostics");check(save.getHits()==1,"explicit selected destination");removeMonitor(save);
    String text="";long deadline=SystemClock.uptimeMillis()+5000;
-   while(text.isEmpty()&&SystemClock.uptimeMillis()<deadline){sleep(150);text=readExport(resolver,uri);}
+   while(!text.startsWith("Kol Haloshon.debug")&&SystemClock.uptimeMillis()<deadline){sleep(150);text=readExport(resolver,uri);}
    check(text.contains("Native-only diagnostics")&&text.contains("metadata method=GetNewLiveAudioList2")&&text.contains("metadata method=GetLiveVideoListWithAccessCode2"),"saved UTF-8 report with audio/video metadata");
    check(text.contains("route format=audio")&&text.contains("route format=video")&&text.contains("stage=prepareAsync")&&text.contains("cache=not-used"),"saved route/stage/list evidence");
    check(!text.contains("~khl1234")&&!text.contains("~khl4321")&&!text.contains("Synthetic video alias")&&!text.contains("Synthetic audio alias")&&!text.contains("qaAudio4321")&&!text.contains("qaVideo1234")&&!text.contains("FileID=")&&!text.contains("http://")&&!text.contains("https://"),"export omits identifiers, titles and full URLs");
