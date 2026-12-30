@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class Journey extends Instrumentation {
- final String PKG="com.shomer.kolh.debug";Bundle args;Context target;int checks;
+ final String PKG="com.shomer.kolh";Bundle args;Context target;int checks;
  @Override public void onCreate(Bundle args){super.onCreate(args);this.args=args;start();}
  @Override public void onStart(){
   Bundle out=new Bundle();try{target=getTargetContext();if("seed".equals(args.getString("mode")))seed();else if("resume".equals(args.getString("mode")))resume();else journey();
@@ -31,7 +31,7 @@ public final class Journey extends Instrumentation {
   // Old-version app-owned DownloadManager record, prevented from all external network by CI guest fence.
   DownloadManager manager=(DownloadManager)target.getSystemService(Context.DOWNLOAD_SERVICE);
   long queue=manager.enqueue(new DownloadManager.Request(Uri.parse("http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=synthetic-test-never-fetched"))
-    .setTitle("Legacy queue fixture").setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC,"KolHalashon.debug/Legacy Queue/Fixture.mp3").setAllowedOverRoaming(false));
+    .setTitle("Legacy queue fixture").setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC,"KolHalashon/Legacy Queue/Fixture.mp3").setAllowedOverRoaming(false));
   check(queue>0,"old app-owned queue row");check(target.getDatabasePath("bookmarks.xml").isFile(),"legacy bookmark fixture");check(target.getDatabasePath("recent_files.xml").isFile(),"legacy resume fixture");
  }
  Activity home,player;

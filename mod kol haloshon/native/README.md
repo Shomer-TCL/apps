@@ -99,8 +99,8 @@ The result exports an unsigned **review** candidate and proof with `release_read
    release**, do not sign/publish the candidate as fully compatible; a limited testing binary
    is separate and only if the owner explicitly requests it.
 
-## Temporary separate-package physical-test variant only
-This branch implements the owner-authorized temporary Store test. Package and launcher label are
+## Historical temporary separate-package physical-test variant (2.54)
+That earlier branch implemented the owner-authorized temporary Store test. Package and launcher label are
 `com.shomer.kolh.debug` and `Kol Haloshon.debug`; version 2.54/254. The native class namespace is
 unchanged. The resource package, legacy hard-coded private data paths and BuildConfig application
 ID are isolated; the primary DEX is reassembled from exact baseline smali with only these identity
@@ -144,3 +144,7 @@ played in QA. Native testing remains fenced in both IP families; release_ready r
 ## Debug 2.57 physical-feedback changes
 
 Minimal player: compact timeline and softkey bar only; one-time keypad guide; preserved direct controls and decoder continuity. Provider: explicit UTF-8 for SOAP and exact original native metadata resolver; verified real Hebrew topic and rabbi response counts, modern numeric archive replay IDs use file ID resolution, actual playback remains unverified on the cloud network due to provider challenge.
+
+## Production 0.1.0
+
+Owner-approved conversion of the exact 2.59 debug runtime. Production restores the stable package com.shomer.kolh, visible label Kol Haloshon, original primary DEX and resources unchanged, and normal Music/Movies/KolHalashon folders. Version name 0.1.0 and code 1 require uninstall of the previous higher-version stable APK before install; uninstall removes app-private state. QA uses a fresh offline AOSP emulator with the signed isolated 2.59 debug reference and verifies stable paths and debug sentinels. This does not establish physical or provider service playback.

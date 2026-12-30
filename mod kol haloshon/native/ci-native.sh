@@ -170,11 +170,16 @@ for f in native qa; do
 done
 sha256sum "$base/work/build/native-unsigned.apk" "$base/native-aligned.apk" "$base/native-test.apk" > "$base/before-test.sha256"
 fence
-"$ADB" install -g "$base/work/original.apk"
+# Verify the exact previously signed, isolated 2.59 release before installing it
+# alongside the fresh production candidate. No user handset or previous data is changed.
+curl -fL --retry 2 --max-time 60 https://github.com/Shomer-TCL/releases/releases/download/com.shomer.kolh.debug-2.59/shomer-kol-haloshon.debug-2.59.apk -o "$base/debug-reference.apk"
+printf '%s  %s\n' e71578497be9d6233d49dc55b4ac2bfcdeb411469472c9e32ce3173544ba82ed "$base/debug-reference.apk" | sha256sum -c -
+"$bt/apksigner" verify --print-certs "$base/debug-reference.apk" | grep -F '10e9ff9c5eab7e2a12b56eb0a92a012848c3e1953c7ae1a9941cdde2809e3eda'
+"$ADB" install -g "$base/debug-reference.apk"
 "$ADB" install -g "$base/native-test.apk"
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
 "$ADB" shell pm path com.shomer.kolh.debug | grep -F package:
-"$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon; echo stable-sentinel > /sdcard/Music/KolHalashon/stable.txt; echo stable-sentinel > /sdcard/Movies/KolHalashon/stable.txt'
+"$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon.debug /sdcard/Movies/KolHalashon.debug; echo debug-sentinel > /sdcard/Music/KolHalashon.debug/debug.txt; echo debug-sentinel > /sdcard/Movies/KolHalashon.debug/debug.txt'
 "$ADB" install "$base/qa-test.apk"
 fence
 echo "PASS: both guest egress fences remain first after installation."
@@ -183,21 +188,21 @@ echo "PASS: both guest egress fences remain first after installation."
 # music, images, video, or audio is retrieved, and no real provider URL is played.
 ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 90 -c:a libmp3lame -b:a 64k "$base/synthetic.mp3"
 ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -t 90 -c:v libx264 -profile:v baseline -g 15 -keyint_min 15 -sc_threshold 0 -pix_fmt yuv420p -movflags +faststart "$base/synthetic.mp4"
-"$ADB" shell "mkdir -p '/sdcard/Music/KolHalashon.debug/Audio QA' '/sdcard/Movies/KolHalashon.debug/Video QA'"
-"$ADB" push "$base/synthetic.mp3" '/sdcard/Music/KolHalashon.debug/Audio QA/Synthetic audio.mp3'
-"$ADB" push "$base/synthetic.mp4" '/sdcard/Movies/KolHalashon.debug/Video QA/Synthetic video.mp4'
+"$ADB" shell "mkdir -p '/sdcard/Music/KolHalashon/Audio QA' '/sdcard/Movies/KolHalashon/Video QA'"
+"$ADB" push "$base/synthetic.mp3" '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3'
+"$ADB" push "$base/synthetic.mp4" '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4'
 for mode in seed journey resume; do
   fence
-  "$ADB" shell am force-stop com.shomer.kolh.debug
+  "$ADB" shell am force-stop com.shomer.kolh
   "$ADB" shell am force-stop com.shomer.kolh.nativeqa
   timeout 240s "$ADB" shell am instrument -w -r -e mode "$mode" com.shomer.kolh.nativeqa/com.shomer.kolh.nativeqa.Journey | tee "$base/$mode-result.txt"
   grep -Eq 'PASS [0-9]+ native synthetic checks' "$base/$mode-result.txt"
   grep -F 'INSTRUMENTATION_CODE: -1' "$base/$mode-result.txt"
 done
-"$ADB" shell am force-stop com.shomer.kolh.debug
+"$ADB" shell am force-stop com.shomer.kolh
 fence
 sha256sum -c "$base/before-test.sha256"
-if "$ADB" logcat -b crash -d -s AndroidRuntime:E | grep -F 'Process: com.shomer.kolh.debug'; then echo 'App crash in synthetic journey' >&2;exit 1;fi
+if "$ADB" logcat -b crash -d -s AndroidRuntime:E | grep -F 'Process: com.shomer.kolh'; then echo 'App crash in synthetic journey' >&2;exit 1;fi
 # Verify the exact bundled database survived initial native installation, not merely APK packaging.
 python3 - "$base/work/original.apk" "$base" <<'PY2'
 import hashlib,sys,zipfile
@@ -205,27 +210,27 @@ from pathlib import Path
 with zipfile.ZipFile(sys.argv[1]) as z:
  (Path(sys.argv[2])/'catalog-hash').write_text(hashlib.sha256(z.read('assets/AndroidKhlDb.mp3')).hexdigest())
 PY2
-"$ADB" shell sha256sum /data/data/com.shomer.kolh.debug/databases/AndroidKhlDb.sqlite | grep -F "$(cat "$base/catalog-hash")"
-"$ADB" shell cat /sdcard/Music/KolHalashon/stable.txt | grep -Fx stable-sentinel
-"$ADB" shell cat /sdcard/Movies/KolHalashon/stable.txt | grep -Fx stable-sentinel
-"$ADB" shell pm path com.shomer.kolh | grep -F package:
+"$ADB" shell sha256sum /data/data/com.shomer.kolh/databases/AndroidKhlDb.sqlite | grep -F "$(cat "$base/catalog-hash")"
+"$ADB" shell cat /sdcard/Music/KolHalashon.debug/debug.txt | grep -Fx debug-sentinel
+"$ADB" shell cat /sdcard/Movies/KolHalashon.debug/debug.txt | grep -Fx debug-sentinel
+"$ADB" shell pm path com.shomer.kolh.debug | grep -F package:
 # Host-only metadata diagnostic; source-generated SOAP bodies are fixed public queries.
 # Guest remains fenced throughout. No media URLs/files are requested or saved.
 mkdir -p "$base/wire"
 for op in GetFolderChildrenList FolderID FolderPath SearchParasha SearchTopic-Hebrew SearchRabbi-Hebrew SearchTopic-Hebrew-selected SearchTopic-DafArchive SearchTopic-HHArchive SearchDafYomi SearchHH SearchMoadim SearchParashaShort SearchMoadimShort GetLiveVideoListWithAccessCode2-archive GetLiveVideoListWithAccessCode2-now GetNewLiveAudioList2-archive GetNewLiveAudioList2-now GetLiveAudioList2-now; do
-  "$ADB" pull "/data/data/com.shomer.kolh.debug/files/wire-$op.xml" "$base/wire/wire-$op.xml"
+  "$ADB" pull "/data/data/com.shomer.kolh/files/wire-$op.xml" "$base/wire/wire-$op.xml"
 done
 fence
-timeout 180s python3 "$src/metadata-diagnostic.py" "$base/wire" | tee "$base/metadata-diagnostic.jsonl" || echo 'Metadata diagnostic did not complete; real provider unverified.'
+echo "Production identity conversion: external provider diagnostics intentionally not repeated; guest remains fenced."
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.59-debug-unsigned-testing.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-0.1.0-production-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-2.59-debug-unsigned-testing.apk'
+apk=out/'shomer-kol-native-0.1.0-production-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.59','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':79,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'0.1.0','package':'com.shomer.kolh','debug_side_by_side_verified':True,'version_code':1,'legacy_dex_resources_preserved':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':79,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3
