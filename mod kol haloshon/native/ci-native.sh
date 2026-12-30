@@ -128,9 +128,16 @@ for ((try=0;try<120;try++)); do
 done
 [[ $(timeout 10s "$ADB" shell getprop sys.boot_completed | tr -d '\r') == 1 ]]
 [[ $(timeout 10s "$ADB" shell getprop ro.build.version.sdk | tr -d '\r') == 30 ]]
-"$ADB" root
-sleep 3
-timeout 60s "$ADB" wait-for-device
+# AOSP can close adbd's transport briefly after boot completion or a root restart.
+# Retry only the isolated guest connection, and fail closed without verified root.
+root_ready=0
+for ((attempt=1;attempt<=8;attempt++)); do
+  timeout 15s "$ADB" wait-for-device || continue
+  if timeout 10s "$ADB" shell 'test "$(id -u)" = 0'; then root_ready=1; break; fi
+  timeout 15s "$ADB" root || true
+  sleep 3
+done
+[[ "$root_ready" == 1 ]]
 "$ADB" shell 'test "$(id -u)" = 0'
 "$ADB" shell 'svc wifi disable; svc data disable; cmd connectivity airplane-mode enable' || true
 # Fail closed: guest cannot reach any non-loopback service, including both IP
