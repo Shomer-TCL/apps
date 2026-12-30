@@ -1,0 +1,100 @@
+package com.shomer.kolh.nativeqa;
+import android.app.*;
+import android.content.*;
+import android.content.res.Configuration;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import android.net.Uri;
+import java.io.*;
+import java.lang.reflect.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class Journey extends Instrumentation {
+ final String PKG="com.shomer.kolh";Bundle args;Context target;int checks;
+ @Override public void onCreate(Bundle args){super.onCreate(args);this.args=args;start();}
+ @Override public void onStart(){
+  Bundle out=new Bundle();try{target=getTargetContext();if("seed".equals(args.getString("mode")))seed();else if("resume".equals(args.getString("mode")))resume();else journey();
+   out.putString("stream","\nPASS "+checks+" native synthetic checks\n");finish(Activity.RESULT_OK,out);
+  }catch(Throwable e){out.putString("stream","\nFAIL: "+android.util.Log.getStackTraceString(e)+"\n");finish(Activity.RESULT_CANCELED,out);}
+ }
+ void check(boolean ok,String label){checks++;if(!ok)throw new AssertionError(label);}
+ Class<?> type(String name)throws Exception{return Class.forName(name,true,target.getClassLoader());}
+ Object object(String name)throws Exception{return type(name).getConstructor().newInstance();}
+ void put(Object o,String field,Object value)throws Exception{o.getClass().getField(field).set(o,value);}
+ void save(String name,Object value)throws Exception{File f=target.getDatabasePath(name);f.getParentFile().mkdirs();try(ObjectOutputStream o=new ObjectOutputStream(new FileOutputStream(f))){o.writeObject(value);}}
+ void seed()throws Exception{
+  Object folder=object("com.khl.kiosk.FolderData");put(folder,"TreeID",1);put(folder,"Path","qa/legacy");put(folder,"PathDesc","Legacy folder");put(folder,"PromptDesc","Legacy folder");put(folder,"PromptDescEnglish","Legacy folder");put(folder,"Prompt","Legacy folder");put(folder,"TreeEdge",true);put(folder,"Video",false);put(folder,"Audio",true);
+  Object b=type("com.khl.kiosk.BookmarkItem").getConstructor(type("com.khl.kiosk.FolderData"),type("com.khl.kiosk.FileData")).newInstance(folder,null);Hashtable<String,Object> bookmarks=new Hashtable<>();bookmarks.put("qa/legacy",b);save("bookmarks.xml",bookmarks);
+  Object r=object("com.khl.kiosk.RecentFileItem");put(r,"Position",18000);put(r,"DisplayName","Audio QA, Synthetic audio");put(r,"LastSaved",new Date());Hashtable<String,Object> recent=new Hashtable<>();recent.put("Synthetic audio.mp3",r);save("recent_files.xml",recent);
+  // Old-version app-owned DownloadManager record, prevented from all external network by CI guest fence.
+  DownloadManager manager=(DownloadManager)target.getSystemService(Context.DOWNLOAD_SERVICE);
+  long queue=manager.enqueue(new DownloadManager.Request(Uri.parse("http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=synthetic-test-never-fetched"))
+    .setTitle("Legacy queue fixture").setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC,"KolHalashon/Legacy Queue/Fixture.mp3").setAllowedOverRoaming(false));
+  check(queue>0,"old app-owned queue row");check(target.getDatabasePath("bookmarks.xml").isFile(),"legacy bookmark fixture");check(target.getDatabasePath("recent_files.xml").isFile(),"legacy resume fixture");
+ }
+ Activity home,player;
+ void journey()throws Exception{
+  target.getSharedPreferences("KhlPrefsFile",0).edit().putString("language","E").commit();
+  Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
+  injectProvider(home);
+  expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
+  key(KeyEvent.KEYCODE_F1);choose(home,"Theme");choose(home,"Shomer Dark");check(pageColor(home)==0xff0b0e13,"dark Shomer palette");choose(home,"Theme");choose(home,"Shomer Light");check(pageColor(home)==0xffe2ecf7,"light Shomer palette");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
+  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);expectText(home,"Browse archive");
+  choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Live shiurim");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");sleep(250);check(currentDialogTitle("Enter access code"),"protected live code dialog");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
+  choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
+  ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"audio launched");awaitText(player,"Playing");check(snapshotPosition()>=16000,"legacy resume position imported");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int before=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(800);int after=snapshotPosition();check(after>=before+18000,"physical +25 seconds seek");
+  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
+  ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
+  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Player options")&&!textExists(player,"Synthetic video"),"up hides controls");key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1500);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"down rotates video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");key(KeyEvent.KEYCODE_BACK);sleep(400);
+ }
+ // Test-only reflection injects a synthetic transport into the actual production Activity.
+ // No endpoint override, fixture switch, or test component is packaged in the released APK.
+ void injectProvider(Activity a)throws Exception{
+  Class<?> provider=type("com.shomer.kolh.nativeui.Provider"),transport=type("com.shomer.kolh.nativeui.Provider$Transport");
+  Method parse=provider.getDeclaredMethod("parse",InputStream.class);parse.setAccessible(true);
+  Object fake=Proxy.newProxyInstance(target.getClassLoader(),new Class<?>[]{transport},(o,m,p)->{
+   String operation=(String)p[0],data="";
+   String f="<Folder><TreeID>10</TreeID><ParentID>0</ParentID><Path>qa/path</Path><PromptDescEnglish>Synthetic folder</PromptDescEnglish><PromptDesc>בדיקה</PromptDesc><NumberOfLeaves>1</NumberOfLeaves><NumberOfLeavesVideo>1</NumberOfLeavesVideo><TreeEdge>true</TreeEdge><Video>true</Video></Folder>";
+   String file="<Files><FileName>qa.mp3</FileName><Title>Synthetic lecture</Title><RavNameEng>Example Rabbi</RavNameEng><Audio>true</Audio><Video>true</Video><FileLength>90</FileLength><FileSize>8000</FileSize><FileSizeVideo>9000</FileSizeVideo></Files>";
+   if(operation.startsWith("GetFolder"))data=f;else if(operation.equals("GetFilesForPath"))data=file;else if(operation.startsWith("Search"))data="<SearchTopic><Folder>qa/path</Folder><EnglishSearchName>Example Rabbi</EnglishSearchName><FileName>qa.mp3</FileName></SearchTopic>"+file;
+   else if(operation.startsWith("GetLive")||operation.equals("GetNewLiveAudioList2"))data="<string>Synthetic locked;qaVideo1234.mp4;1234</string>";
+   else throw new AssertionError("unexpected fixture operation "+operation);
+   return parse.invoke(null,new ByteArrayInputStream(("<Result>"+data+"</Result>").getBytes("UTF-8")));
+  });
+  Constructor<?> ctor=provider.getDeclaredConstructor(transport);ctor.setAccessible(true);Object instance=ctor.newInstance(fake);Field field=a.getClass().getDeclaredField("provider");field.setAccessible(true);runOnMainSync(()->{try{field.set(a,instance);}catch(Exception e){throw new RuntimeException(e);}});
+ }
+ void resume()throws Exception{
+  Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
+  choose(home,"Downloads");choose(home,"Audio QA");ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"player reopened after process death");awaitText(player,"Playing");check(snapshotPosition()>=35000,"position persisted across process death");key(KeyEvent.KEYCODE_BACK);
+ }
+ void waitIdle(){waitForIdleSync();sleep(150);}
+ void sleep(long ms){SystemClock.sleep(ms);}
+ void key(int k){sendKeyDownUpSync(k);waitIdle();}
+ View root(Activity a){return a.getWindow().getDecorView();}
+ boolean visibleText(View v,String label){if(v.getVisibility()!=View.VISIBLE)return false;if(v instanceof TextView&&((TextView)v).getText().toString().contains(label))return true;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++)if(visibleText(((ViewGroup)v).getChildAt(i),label))return true;return false;}
+ boolean textExists(Activity a,String label){AtomicReference<Boolean> r=new AtomicReference<>(false);runOnMainSync(()->r.set(visibleText(root(a),label)));return r.get();}
+ void expectText(Activity a,String label){check(textExists(a,label),"visible "+label);}
+ void awaitText(Activity a,String label){long end=SystemClock.uptimeMillis()+20000;while(SystemClock.uptimeMillis()<end){if(textExists(a,label)||adapterTitle(a,label)){checks++;return;}sleep(250);}throw new AssertionError("expected "+label);}
+ ListView list(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){ListView l=list(((ViewGroup)v).getChildAt(i));if(l!=null)return l;}return null;}
+ String rowTitle(Object row){try{Field f=row.getClass().getDeclaredField("title");f.setAccessible(true);return String.valueOf(f.get(row));}catch(Exception e){return "";}}
+ boolean adapterTitle(Activity a,String label){AtomicReference<Boolean> ok=new AtomicReference<>(false);runOnMainSync(()->{ListView l=list(root(a));if(l!=null&&l.getAdapter()!=null)for(int i=0;i<l.getCount();i++)if(rowTitle(l.getItemAtPosition(i)).contains(label)){ok.set(true);break;}});return ok.get();}
+ String selected(Activity a){AtomicReference<String> s=new AtomicReference<>("");runOnMainSync(()->{ListView l=list(root(a));if(l!=null&&l.getSelectedItem()!=null)s.set(rowTitle(l.getSelectedItem()));});return s.get();}
+ int[] positions(Activity a,String label){
+  int[] positions={-1,-1};runOnMainSync(()->{ListView l=list(root(a));if(l==null)return;positions[0]=l.getSelectedItemPosition();
+   for(int i=0;i<l.getCount();i++){String title=rowTitle(l.getItemAtPosition(i));if(title.equals(label)){positions[1]=i;return;}if(positions[1]<0&&title.contains(label))positions[1]=i;}
+  });return positions;
+ }
+ void choose(Activity a,String label){awaitText(a,label);for(int i=0;i<32;i++){int[] p=positions(a,label);if(p[1]<0)throw new AssertionError("missing row "+label);if(p[0]==p[1]){key(KeyEvent.KEYCODE_DPAD_CENTER);return;}key(p[0]<p[1]?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);}throw new AssertionError("couldn't focus "+label);}
+ int pageColor(Activity a){AtomicReference<Integer> color=new AtomicReference<>(0);runOnMainSync(()->{android.view.ViewGroup content=a.findViewById(android.R.id.content);if(content!=null&&content.getChildCount()>0&&content.getChildAt(0).getBackground() instanceof android.graphics.drawable.ColorDrawable)color.set(((android.graphics.drawable.ColorDrawable)content.getChildAt(0).getBackground()).getColor());});return color.get();}
+ boolean currentDialogTitle(String text){try{android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();return root!=null&&!root.findAccessibilityNodeInfosByText(text).isEmpty();}catch(Exception e){return false;}}
+ int snapshotPosition()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field sf=service.getDeclaredField("snapshot");sf.setAccessible(true);Object ss=sf.get(null);Field pos=ss.getClass().getDeclaredField("pos");pos.setAccessible(true);return pos.getInt(ss);}
+}

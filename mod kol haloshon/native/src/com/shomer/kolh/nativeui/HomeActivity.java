@@ -19,11 +19,11 @@ import java.util.concurrent.*;
 
 public final class HomeActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final ExecutorService io=Executors.newFixedThreadPool(2);
+    private final ThreadPoolExecutor io=(ThreadPoolExecutor)Executors.newFixedThreadPool(2);
     private final ArrayDeque<Screen> stack=new ArrayDeque<>();
-    private final Provider provider=new Provider();
+    private Provider provider=new Provider();
     private LegacyStore store; private Downloads downloads; private Catalog catalog; private Look look;
-    private ListView list; private boolean active,he,videoOnly,closed;private int epoch,keyEpoch,pressed=-1;
+    private ListView list; private boolean active,he,videoOnly;private volatile boolean closed;private int epoch,keyEpoch,pressed=-1;
     private Runnable afterPermission;private Catalog.Update availableUpdate;private boolean catalogChecked;
     private final boolean[] languages={true,true,true,false,false,false};
     private boolean shortFiles=false;private String query="";private boolean exact=false,include=false;
@@ -34,8 +34,8 @@ public final class HomeActivity extends Activity {
     }
     static class Screen {
         final String key,title;String subtitle="",leftLabel="",rightLabel="";
-        List<Row> rows=new ArrayList<>();Runnable left,right,refresh,filterAction;boolean filter,loading;int generation,selection;
-        String selectedId;
+        List<Row> rows=new ArrayList<>();Runnable left,right,refresh,filterAction;boolean filter,loading,busy;int generation,selection;
+        String selectedId; Future<?> future;
         Screen(String key,String title){this.key=key;this.title=title;}
     }
     private String t(String en,String heb){return he?heb:en;}
@@ -44,22 +44,23 @@ public final class HomeActivity extends Activity {
     @Override public void onCreate(Bundle state){
         setTheme(Look.activityTheme(this));super.onCreate(state);requestWindowFeature(Window.FEATURE_NO_TITLE);
         store=new LegacyStore(this);downloads=new Downloads(this);catalog=new Catalog(this);
-        store.app.getSettings();he=Boolean.TRUE.equals(store.app.UseHebrew());
+        store.app.getSettings();if(!getSharedPreferences("KhlPrefsFile",0).contains("localMP"))store.app.setLocalMediaPlayer(true);he=Boolean.TRUE.equals(store.app.UseHebrew());
         home();io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
     }
     @Override protected void onResume(){super.onResume();active=true;if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
     @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
     @Override protected void onDestroy(){closed=true;io.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);remember();render();}
-    private void remember(){Screen s=curr();if(s!=null&&list!=null){int p=list.getSelectedItemPosition();if(p>=0&&p<s.rows.size()){s.selection=p;s.selectedId=s.rows.get(p).id;}}}
+    private void remember(){Screen s=curr();if(s!=null&&list!=null&&!s.loading){int p=list.getSelectedItemPosition();if(p>=0&&p<s.rows.size()){s.selection=p;s.selectedId=s.rows.get(p).id;}}}
     private void push(Screen s){remember();stack.push(s);render();}
-    private void pop(){if(stack.size()>1){stack.pop().generation++;render();}else finish();}
+    private void invalidate(Screen s){s.generation++;if(s.future!=null)s.future.cancel(true);io.purge();}
+    private void pop(){if(stack.size()>1){invalidate(stack.pop());render();}else finish();}
     private void refresh(Screen s){if(curr()==s&&s.refresh!=null)s.refresh.run();}
     private boolean alive(Screen s,int g){return !closed&&stack.contains(s)&&s.generation==g;}
     private void load(Screen s,Callable<List<Row>> work){
-        s.generation++;final int g=s.generation;s.loading=true;
+        if(curr()==s)remember();invalidate(s);final int g=s.generation;s.loading=true;
         s.rows=new ArrayList<>(Collections.singletonList(row("loading",t("Loading…","טוען…"),t("Back to cancel","חזרה לביטול"),null)));
-        if(curr()==s)render();io.execute(()->{
+        if(curr()==s)render();s.future=io.submit(()->{
             try{List<Row> result=work.call();main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=result;
                 if(result.isEmpty())s.rows=new ArrayList<>(Collections.singletonList(row("empty",t("No items found","לא נמצאו פריטים"),t("Retry or go back","נסה שוב או חזור"),s.refresh)));if(curr()==s)render();
             });}catch(Exception e){main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),t("Check connection • Retry","בדוק חיבור • נסה שוב"),s.refresh)));if(curr()==s)render();});}
@@ -90,7 +91,7 @@ public final class HomeActivity extends Activity {
         if(!s.subtitle.isEmpty()){TextView meta=look.label(s.subtitle,12,look.secondary,false);meta.setPadding(look.dp(10),look.dp(4),look.dp(10),look.dp(3));meta.setMaxLines(2);root.addView(meta,new LinearLayout.LayoutParams(-1,-2));}
         list=new ListView(this);list.setCacheColorHint(Color.TRANSPARENT);list.setBackgroundColor(look.page);list.setPadding(look.dp(6),look.dp(4),look.dp(6),look.dp(4));list.setDivider(new android.graphics.drawable.ColorDrawable(look.page));list.setDividerHeight(look.dp(3));list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));list.setItemsCanFocus(false);list.setAdapter(new Adapter(s,look));list.setFocusable(true);
         list.setOnItemClickListener((p,v,i,id)->{if(curr()==s)select(s,i);});
-        list.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){if(curr()==s&&i>=0&&i<s.rows.size()){s.selection=i;s.selectedId=s.rows.get(i).id;}}public void onNothingSelected(android.widget.AdapterView<?> p){}});
+        list.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int i,long id){if(curr()==s&&!s.loading&&i>=0&&i<s.rows.size()){s.selection=i;s.selectedId=s.rows.get(i).id;}}public void onNothingSelected(android.widget.AdapterView<?> p){}});
         root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bar=look.horizontal();bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);bar.setBackgroundColor(look.bar);
         String l=s.leftLabel.isEmpty()?t("Options","אפשרויות"):s.leftLabel;
@@ -102,8 +103,9 @@ public final class HomeActivity extends Activity {
         int pos=Math.max(0,Math.min(s.selection,s.rows.size()-1));if(s.selectedId!=null)for(int i=0;i<s.rows.size();i++)if(s.selectedId.equals(s.rows.get(i).id)){pos=i;break;}
         if(!s.rows.isEmpty()){list.setSelection(pos);s.selection=pos;}
     }
-    private void select(Screen s,int i){if(s!=curr()||s.loading||i<0||i>=s.rows.size())return;remember();Runnable press=s.rows.get(i).press;if(press!=null)press.run();}
+    private void select(Screen s,int i){if(s!=curr()||s.loading||s.busy||i<0||i>=s.rows.size())return;remember();Runnable press=s.rows.get(i).press;if(press!=null)press.run();}
     private boolean custom(int code){return code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU||code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2||code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER;}
+    @Override public boolean dispatchKeyEvent(KeyEvent e){if(custom(e.getKeyCode())){if(e.getAction()==KeyEvent.ACTION_DOWN)return onKeyDown(e.getKeyCode(),e);if(e.getAction()==KeyEvent.ACTION_UP)return onKeyUp(e.getKeyCode(),e);return true;}return super.dispatchKeyEvent(e);}
     @Override public boolean onKeyDown(int code,KeyEvent e){if(custom(code)){if(e.getRepeatCount()==0){pressed=code;keyEpoch=epoch;}return true;}return super.onKeyDown(code,e);}
     @Override public boolean onKeyUp(int code,KeyEvent e){
         if(custom(code)){boolean ok=pressed==code&&keyEpoch==epoch&&!e.isCanceled();pressed=-1;if(ok&&curr()!=null){Screen s=curr();if(code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU)left(s);else if(code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2)right(s);else select(s,list.getSelectedItemPosition());}return true;}
@@ -129,13 +131,13 @@ public final class HomeActivity extends Activity {
         if(original.filter)menuItem(menu,"video",videoOnly?t("Show audio & video","הצג אודיו ווידאו"):t("Video only","וידאו בלבד"),()->{videoOnly=!videoOnly;if(original.filterAction!=null)original.filterAction.run();else refresh(original);});
         if(original.refresh!=null)menuItem(menu,"retry",t("Refresh","רענן"),()->refresh(original));
         if(!original.key.equals("settings"))menuItem(menu,"settings",t("Settings","הגדרות"),this::settings);
-        if(!original.key.equals("home"))menuItem(menu,"home",t("Home","בית"),()->{while(stack.size()>1)stack.pop().generation++;render();});
+        if(!original.key.equals("home"))menuItem(menu,"home",t("Home","בית"),()->{while(stack.size()>1)invalidate(stack.pop());render();});
         if(PlaybackService.hasActiveSession())menuItem(menu,"playing",t("Now playing","מנגן כעת"),this::returnToPlayer);
         push(menu);
     }
     private boolean online(){ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);NetworkInfo n=cm==null?null:cm.getActiveNetworkInfo();return n!=null&&n.isConnected();}
     private void home(){
-        stack.clear();he=Boolean.TRUE.equals(store.app.UseHebrew());videoOnly=false;
+        for(Screen old:stack)invalidate(old);stack.clear();he=Boolean.TRUE.equals(store.app.UseHebrew());videoOnly=false;
         Screen s=new Screen("home",t("Kol Halashon","קול הלשון"));homeRows(s);push(s);
     }
     private void homeRows(Screen s){s.rows=new ArrayList<>();
@@ -201,12 +203,12 @@ public final class HomeActivity extends Activity {
     }
     private void searchForm(String type,String title){Screen s=new Screen("form",title);s.leftLabel=t("Search","חפש");s.left=()->executeSearchForm(type,title);formRows(s,type,title);push(s);}
     private void formRows(Screen s,String type,String title){s.rows=new ArrayList<>();
-        s.rows.add(row("query",t("Search text","מילות חיפוש"),query.isEmpty()?t("Press OK to type","לחץ אישור להקלדה"):query,()->input(title,query,false,v->{query=v;formRows(s,type,title);render();})));
+        s.rows.add(row("query",t("Search text","מילות חיפוש"),query.isEmpty()?t("Press OK to type • default ברכה","לחץ אישור להקלדה • ברירת מחדל ברכה"):query,()->input(title,query,false,v->{query=v;formRows(s,type,title);render();})));
         s.rows.add(row("exact",(exact?"✓  ":"○  ")+t("Exact search","חיפוש מדויק"),"",()->{exact=!exact;formRows(s,type,title);render();}));
         if(type.equals("TOPIC"))s.rows.add(row("include",(include?"✓  ":"○  ")+t("Include individual files","חפש גם בשמות קבצים"),"",()->{include=!include;formRows(s,type,title);render();}));
         s.rows.add(row("go",t("Search","חפש"),"",()->executeSearchForm(type,title)));
     }
-    private void executeSearchForm(String type,String title){if(query.trim().isEmpty()){notice(t("Enter search text","הקלד מילות חיפוש"));return;}search(type,title,query.trim(),exact,include);}
+    private void executeSearchForm(String type,String title){search(type,title,query.trim().isEmpty()?"ברכה":query.trim(),exact,include);}
     private void search(String type,String title,String text,boolean match,boolean includeFiles){
         if(languageParam().isEmpty()){notice(t("Select at least one language","בחר לפחות שפה אחת"));return;}
         final String langs=languageParam();final boolean shortOnly=shortFiles,lang=he;Screen s=new Screen("results",title);s.subtitle=text;s.filter=true;
@@ -230,7 +232,7 @@ public final class HomeActivity extends Activity {
     }
     interface Result<T>{void accept(T value);}
     private <T>void busy(Screen source,Callable<T> job,Result<T> result){
-        int g=source.generation;notice(t("Loading…","טוען…"));io.execute(()->{try{T value=job.call();main.post(()->{if(alive(source,g)&&curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{if(alive(source,g)&&curr()==source)notice(t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
+        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));io.execute(()->{try{T value=job.call();main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)notice(t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
     }
     private boolean liveVideo=true,liveReplay=false;
     private void liveMenu(){Screen s=new Screen("live",t("Live shiurim","שיעורים חיים"));liveMenuRows(s);push(s);}
@@ -276,7 +278,7 @@ public final class HomeActivity extends Activity {
             List<Row> rows=new ArrayList<>();if(dir==null)rows.add(row("queue",t("Download status","מצב הורדות"),"",this::downloadQueue));
             List<File> files=new ArrayList<>();if(dir==null){File[] a=LegacyStore.root(false).listFiles(),b=LegacyStore.root(true).listFiles();if(a!=null)files.addAll(Arrays.asList(a));if(b!=null)files.addAll(Arrays.asList(b));}else if(LegacyStore.inside(dir,LegacyStore.root(false))||LegacyStore.inside(dir,LegacyStore.root(true))){File[] a=dir.listFiles();if(a!=null)files.addAll(Arrays.asList(a));}
             Collections.sort(files,(a,b)->a.getName().compareToIgnoreCase(b.getName()));
-            for(File file:files){boolean folder=file.isDirectory();if(!folder&&!LegacyStore.localFile(file))continue;boolean video=LegacyStore.inside(file,LegacyStore.root(true));
+            for(File file:files){if(file.getName().startsWith(".kol-")&&file.getName().endsWith(".part"))continue;boolean folder=file.isDirectory();if(!folder&&!LegacyStore.localFile(file))continue;boolean video=LegacyStore.inside(file,LegacyStore.root(true));
                 Row r=row("local:"+file.getPath(),file.getName(),folder?(video?t("Video folder","תיקיית וידאו"):t("Audio folder","תיקיית אודיו")):size((int)Math.min(Integer.MAX_VALUE,file.length())),()->{if(folder)local(file);else playLocal(file,video);});
                 r.deleteName=folder?t("Delete folder","מחק תיקייה"):t("Delete file","מחק קובץ");r.delete=()->confirm(r.deleteName,file.getName(),()->requireStorage(()->busy(s,()->LegacyStore.deleteOwned(file),ok->{if(!ok)notice(t("Delete failed","המחיקה נכשלה"));s.refresh.run();}),true));rows.add(r);
             }return rows;
@@ -289,7 +291,21 @@ public final class HomeActivity extends Activity {
         Row r=row("job"+j.id,Provider.first(j.title,t("Download","הורדה")),status,()->queueRows(s));
         if(j.status!=DownloadManager.STATUS_SUCCESSFUL){r.deleteName=t("Cancel download","בטל הורדה");r.delete=()->confirm(r.deleteName,r.title,()->busy(s,()->{downloads.cancel(j.id);return true;},ok->queueRows(s)));}rows.add(r);
     }return rows;});}
-    private void download(FileData f,boolean video){Screen s=curr();requireStorage(()->busy(s,()->downloads.queue(f,video,provider.archiveUri(f,video,store.app.UseLocalMediaPlayer(),true),Provider.name(f,he)),id->notice(t("Download queued","ההורדה בתור"))),true);}
+    private void download(FileData f,boolean video){Screen s=curr();requireStorage(()->{
+        if(s.busy)return;s.busy=true;int generation=s.generation;
+        io.execute(()->{try{downloads.queue(f,video,provider.archiveUri(f,video,store.app.UseLocalMediaPlayer(),true),Provider.name(f,he));main.post(()->{s.busy=false;if(!closed)notice(t("Download queued","ההורדה בתור"));});}
+            catch(Downloads.Duplicate e){main.post(()->{s.busy=false;if(!closed)notice(t("Already downloaded or queued","הקובץ כבר הורד או בתור"));});}
+            catch(Downloads.Fallback fallback){main.post(()->{s.busy=false;if(alive(s,generation)&&curr()==s)confirm(t("Download here instead?","להוריד כאן במקום?"),t("System download queue is unavailable","תור ההורדות אינו זמין"),()->directDownload(fallback.target));});}
+            catch(Exception e){main.post(()->{s.busy=false;if(!closed)notice(t("Download failed","ההורדה נכשלה"));});}});
+        },true);}
+    private void directDownload(Downloads.Target target){
+        ProgressDialog d=new ProgressDialog(this,look.dialogTheme());d.setTitle(t("Downloading","מוריד"));d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);d.setCancelable(false);
+        java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean(false);
+        d.setButton(DialogInterface.BUTTON_NEGATIVE,t("Cancel","בטל"),(dialog,w)->cancelled.set(true));d.show();
+        io.execute(()->{try{downloads.direct(target,new Downloads.Progress(){long last;public boolean cancelled(){return cancelled.get()||closed;}public void update(long bytes,long total){long now=SystemClock.uptimeMillis();if(total>0&&now-last>=400){last=now;main.post(()->{if(!closed&&d.isShowing())d.setProgress((int)Math.min(100,bytes*100/total));});}}});
+            main.post(()->{if(!closed){d.dismiss();notice(t("Download completed","ההורדה הושלמה"));}});}
+            catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(cancelled.get()?t("Cancelled","בוטל"):t("Download failed","ההורדה נכשלה"));}});}});
+    }
     private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,store.app.UseLocalMediaPlayer(),false),uri->launch(uri,f.FileName,title,name,video,false,false));}
     private void playLive(Provider.Live x,String code){Screen s=curr();busy(s,()->provider.liveUri(x,code),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false));}
     private void playLocal(File f,boolean video){try{if(!LegacyStore.localFile(f))throw new IOException();String n=f.getName(),title=n.lastIndexOf('.')>0?n.substring(0,n.lastIndexOf('.')):n;launch(f.getAbsolutePath(),n,title,f.getParentFile().getName(),video,false,true);}catch(Exception e){notice(t("File not available","הקובץ אינו זמין"));}}
@@ -317,7 +333,7 @@ public final class HomeActivity extends Activity {
     private void checkCatalog(Screen s){if(availableUpdate!=null){offerCatalog(availableUpdate);return;}busy(s,()->catalog.check(),update->{if(update==null)notice(t("Catalog is up to date","המאגר מעודכן"));else{availableUpdate=update;offerCatalog(update);}});}
     private void offerCatalog(Catalog.Update u){confirm(t("Catalog update available","עדכון המאגר זמין"),(u.bytes>0?String.format(Locale.ROOT,"%.1f MB",u.bytes/1048576.0):"")+" "+t("Download new folder catalog?","להוריד את רשימת התיקיות?"),()->updateCatalog(u));}
     private void updateCatalog(Catalog.Update u){
-        ProgressDialog d=new ProgressDialog(this);d.setTitle(t("Updating catalog","מעדכן את המאגר"));d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);d.setCancelable(false);
+        ProgressDialog d=new ProgressDialog(this);d.setTitle(t("Updating catalog","מעדכן את המאגר"));d.setIndeterminate(u.bytes<=0);d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);d.setCancelable(false);
         java.util.concurrent.atomic.AtomicBoolean canceled=new java.util.concurrent.atomic.AtomicBoolean(false);d.setButton(DialogInterface.BUTTON_NEGATIVE,t("Cancel","בטל"),(dlg,w)->canceled.set(true));d.show();
         io.execute(()->{try{catalog.update(u,new Catalog.Progress(){long last;public boolean canceled(){return canceled.get()||closed;}public void written(long count){long now=SystemClock.uptimeMillis();if(now-last>400){last=now;main.post(()->{if(!closed&&d.isShowing()&&u.bytes>0)d.setProgress((int)Math.min(100,count*100/u.bytes));});}}});main.post(()->{if(!closed){d.dismiss();availableUpdate=null;notice(t("Catalog updated","המאגר עודכן"));}});}catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(canceled.get()?t("Cancelled","בוטל"):t("Update failed","העדכון נכשל"));}});}});
     }

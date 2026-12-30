@@ -10,7 +10,7 @@ final class Catalog {
  static final String NAME="AndroidKhlDb.sqlite", ROUTE=Provider.API+"iPhone/AndroidKhlDb.sqlite";
  final File destination;final Context context;
  Catalog(Context ctx){context=ctx.getApplicationContext();destination=context.getDatabasePath(NAME);}
- void installIfMissing()throws Exception{
+ synchronized void installIfMissing()throws Exception{
   AtomicFile baseline=new AtomicFile(destination);
   // openRead recovers any interrupted previous atomic publication before deciding to initialize.
   if(destination.exists()||new File(destination.getPath()+".bak").exists()){
@@ -21,13 +21,13 @@ final class Catalog {
   try(InputStream in=context.getAssets().open("AndroidKhlDb.mp3")){copy(in,tmp,null);validate(tmp);publish(tmp);}finally{tmp.delete();}
  }
  static final class Update {final long date,bytes;Update(long d,long b){date=d;bytes=b;}}
- Update check()throws Exception{installIfMissing();HttpURLConnection c=Provider.connection(ROUTE);try{
+ synchronized Update check()throws Exception{installIfMissing();HttpURLConnection c=Provider.connection(ROUTE);try{
   c.setRequestMethod("HEAD");int status=c.getResponseCode();if(status!=200)throw new IOException("catalog check unavailable");
   long date=c.getLastModified(),size=c.getContentLength();if(date>0&&date-destination.lastModified()>86400000L)return new Update(date,size);
   return null;
  }finally{c.disconnect();}}
  interface Progress {boolean canceled();void written(long b);}
- void update(Update update, Progress progress)throws Exception{
+ synchronized void update(Update update, Progress progress)throws Exception{
   File tmp=File.createTempFile("catalog-download-", ".sqlite",destination.getParentFile());
   HttpURLConnection c=Provider.connection(ROUTE);
   try{

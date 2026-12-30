@@ -1,0 +1,100 @@
+# Kol Halashon 2.54 — Shomer native redesign candidate, **not a release**
+
+Authorized baseline: Shomer package-only 2.53 (253), installation ID `com.shomer.kolh`.
+Input SHA256 `1a95cf2a48667d5a1c4e39b61fa41ffabe84362d027d380a3ce4d2f426b1b3fd`.
+Owner confirmed modification/redistribution of that binary; original Kol Halashon authorship
+is unchanged. The original vendor Java source is unavailable. This directory contains only
+new native UI/integration source and compile-only public field/method descriptors of the
+five exact existing compatibility classes. The old DEX, images, resource table, and catalog
+are retained byte-for-byte; vendor code and assets are **not** checked into source control.
+
+## Implementation and preserved flows
+
+| Original component | Native implementation |
+|---|---|
+| MainMenu, KhlBrowser | Home, archive/search/live/bookmarks/downloads, fixed physical soft keys, stable semantic selection, system/default + Shomer Light/Dark, independent Auto/Hebrew/English UI language and text alignment |
+| FolderBrowser, FileBrowser | exact provider parent ID/path fallback, folder/leaf counts, video-only filter, recycled rows, cached file list, folder and file selection/bookmarks |
+| SearchMenu, GetSearchText, SearchResultsBrowser | Topic/Rabbi/Daf HaYomi/Parasha/Moadim/Daily Hafetz Haim, 6 content languages with exact legacy API tags, short ≤15min in the 3 supported categories, exact match, include individual files, grouped results and lazy unique-path hydration, original empty input default clearly shown |
+| FileDetails | title, speaker, audio duration/size, separate audio/video playback and download actions according to capability flags, bookmark |
+| BookmarkBrowser | legacy folder/file grouped bookmarks, individual and explicitly confirmed group deletion, original serialized classes and keys |
+| LocalFilesBrowser, Downloader | Music/Movies/KolHalashon/<speaker>/ legacy paths, offline playback, app-owned DownloadManager jobs (including older versions), duplicate checks, progress/status/cancel, legacy direct cancellable fallback with temporary-file cleanup, safe confirmed deletion, media scan |
+| LiveMenu | audio/video and live/replay categories, protected selection via masked original access-code check, invalid code rejected before resolving a media URI |
+| KhlMediaPlayer, BackgroundMusic | native MediaPlayer-owned service; OK play/pause, physical Left/Right ±25 s, elapsed/total, seek to exact time, start over, soft key options/back, video Up fullscreen and Down rotate without focusable transport buttons, letterboxed video, audio focus/call interruption, background audio notification, resume position with old 30-day/near-completion semantics |
+| MyApp, DataBaseHelper, Downloader | preserve KhlPrefsFile preferences, exact Java serial compatibility for bookmarks/recent files, original catalog intact (25,919,488 bytes, 184,177 folder rows), atomic write/validated replacement, explicit catalog update/cancel, loading/retry/offline states |
+
+Legacy data files are never overwritten if their old format cannot be read. Existing downloads
+are used in place; ordinary new filenames retain the old naming structure, while unsafe or
+oversize path components are sanitized. The database is initialized asynchronously. Provider
+and path resolution, storage calls and media preparation leave the UI thread. Reusable rows,
+bounded parsing/timeouts, coalesced provider work and service-owned native playback replace
+the old repeated list inflation, blocking SOAP calls, large pictures and polling/busy loops.
+
+## Fixed provider routes and proof limits
+
+The SOAP endpoint and namespace are unchanged. Exact operations and parameter mappings
+from the owner-provided APK: GetFolderChildrenList by ParentID + OnlyVideo and fallback
+GetFolderChildrenListByPath; GetFilesForPath; GetFolderRowFromPath; SearchTopic/Rabbi/
+DafYomi/Parasha/Moadim/HH and Short suffix on 3 supported categories; GetLiveVideoListWithAccessCode2,
+GetNewLiveAudioList2 (original current default), Hozrim 0/1 and English 0/1. URL resolution
+retains the original direct FileInfo contracts, including:
+
+- Native archive audio/video: fixed GetMediaURL.aspx FileID and FileType audio/video.
+- Original direct compatibility route: DownloadByFileID.aspx; HD video play versus video download.
+- Original direct live audio/video: provider RTSP routes, with existing filename and RavID logic.
+- Original replay audio/video: fixed provider MP3/live and MP4/live paths.
+- The access-code path requires the exact selected code before a protected live URI is resolved;
+  no credentials are logged/persisted by the native UI, no generic URL entry or browser is provided.
+- Local media can come only from the owner app's exact legacy Music/Movies/KolHalashon roots.
+
+**Important compatibility distinction:** original KhlMediaPlayer default (localMP=false)
+uses the provider's older remote PhoneAppPlayer.aspx WebView; every original nonlocal
+live/replay item enters that WebView regardless of the native preference. Server page code,
+its full control inventory, authentication/token requirements, current redirect hosts,
+and its actual stream compatibility are not provided by the APK. This candidate maps the
+original statically visible native/direct resolver routes, not an uncontrolled WebView.
+There is no claim that today's provider accepts every route, that protected replay works,
+or that every server-only control has a native equivalent. The old WebView Activity/service
+entry points are not present in the native manifest; the prior 2.53 release remains available
+unchanged. The current direct routes use existing provider authorization semantics; if a
+provider-supported protected/native route is unavailable the candidate must not bypass it.
+
+Original manifest package, target SDK 28, signing identity expectation and storage roots
+remain unchanged. Native multidex + platform UI require Android 5.0/API 21 rather than original
+API 9; the TCL Flip 2 Android 11 is API 30. One normal Android FOREGROUND_SERVICE permission
+supports user-initiated background audio (no new runtime permissions); legacy activity/receiver
+entry points and obsolete service intent filter are removed, replaced with internal native
+player/service and existing launcher. Compile platform Android 30, original resource-table
+and manifest compile metadata retained. Exact source and unsigned output hashes are recorded
+as QA evidence, not signed/publication authorization.
+
+## Build and verification
+
+```bash
+bash 'mod kol haloshon/native/build-native.sh' exact-authorized-2.53.apk \
+  android.jar /path/to/build-tools /path/to/new-work-dir
+```
+
+Existing 2.53 release is the immutable authorized input. Build guards verify its SHA/certificate,
+isolated package-only app byte payload, manifest components and new class definitions. Stubs are
+compile-only and are **not** included in classes2.dex. The existing manual CI workflow
+`kol-halashon.yml` (input asset ID `965819222` selects the isolated native candidate job; the original package-only job remains intact) runs fake SOAP contract checks and installs only disposable-test-key
+APKs onto a 240×320 Android 11 guest, blocks *all external guest IPv4/IPv6 egress before install*,
+runs an independently compiled test-only instrumentation APK, and uses locally generated
+silence/plain-color video. Fake metadata transport injection exists solely in the test runner;
+the source app has no fixture mode or external address entry point. QA includes prior-version
+bookmark/position/queue fixtures, native list navigation, theme changes, search, protected code
+dialog, audio pause/seek/resume and video fullscreen/rotation, including a process restart.
+The result exports an unsigned **review** candidate and proof with `release_ready:false`.
+
+### Release gate (mandatory)
+
+1. Complete all offline/native checks and fix any genuine regression.
+2. Establish provider-supported native integration with documented/authorized fixture
+   metadata and media, all public/required-code live/replay modes and both legacy/native
+   archive audio/video paths; compare server-only feature inventory/control semantics,
+   verify provider authorization rather than guessing or bypassing it.
+3. On actual Flip 2 validate hardware keys, screen-off/flip audio, incoming/outgoing
+   call interruption, storage/import/downloads, themes, rendering, seek, and rotation.
+4. Until the actual provider compatibility requirement is met, **do not replace the Store
+   release**, do not sign/publish the candidate as fully compatible; a limited testing binary
+   is separate and only if the owner explicitly requests it.

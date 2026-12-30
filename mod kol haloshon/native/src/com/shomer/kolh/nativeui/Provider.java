@@ -1,5 +1,4 @@
 package com.shomer.kolh.nativeui;
-import android.net.Uri;
 import android.util.Xml;
 import com.khl.kiosk.*;
 import org.xmlpull.v1.XmlPullParser;
@@ -30,21 +29,21 @@ final class Provider {
     }
     static Response parse(InputStream input)throws Exception {
         XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);
-        p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(input,"UTF-8");
+        try{p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);}catch(org.xmlpull.v1.XmlPullParserException unsupported){/* Some parsers already disable DTD. nextToken rejects any declaration. */}p.setInput(input,"UTF-8");
         ArrayDeque<Frame> stack=new ArrayDeque<>();Response r=new Response();
-        for(int t=p.getEventType();t!=XmlPullParser.END_DOCUMENT;t=p.next()){
+        for(int t=p.getEventType();t!=XmlPullParser.END_DOCUMENT;t=p.nextToken()){
             if(t==XmlPullParser.DOCDECL)throw new IOException("unsupported XML declaration");
             if(t==XmlPullParser.START_TAG){
                 if(stack.size()>64)throw new IOException("invalid provider response");
                 stack.push(new Frame(p.getName()));
-            }else if(t==XmlPullParser.TEXT||t==XmlPullParser.CDSECT){
-                if(!stack.isEmpty()){Frame f=stack.peek();if(f.text.length()+p.getText().length()>131072)throw new IOException("provider field too large"); f.text.append(p.getText());}
+            }else if(t==XmlPullParser.TEXT||t==XmlPullParser.CDSECT||t==XmlPullParser.ENTITY_REF){
+                if(p.getText()==null)throw new IOException("unsupported XML entity");if(!stack.isEmpty()){Frame f=stack.peek();if(f.text.length()+p.getText().length()>131072)throw new IOException("provider field too large"); f.text.append(p.getText());}
             }else if(t==XmlPullParser.END_TAG){
                 Frame f=stack.pop();String s=f.text.toString().trim();String n=f.name.toLowerCase(Locale.ROOT);
                 if(n.equals("fault"))throw new IOException("provider service returned an error");
                 if(!f.children){
                     if(!stack.isEmpty()){Frame parent=stack.peek();parent.fields.put(n,s);}
-                    if(s.contains(";")&&s.split(";",-1).length>=2 &&(n.equals("string")||n.equals("item")||n.endsWith("result")))r.live.add(s);
+                    if(s.contains(";")&&s.split(";",-1).length>=2)r.live.add(s);
                 }else{
                     if(!f.fields.isEmpty()){
                         Record record=new Record(f.name,f.fields);
@@ -79,7 +78,12 @@ final class Provider {
     }
     // Fixed operation set, no external URL/address entry point.
     static final Set<String> METHODS=new HashSet<>(Arrays.asList("GetFolderChildrenList","GetFolderChildrenListByPath","GetFilesForPath","GetFolderRowFromPath","SearchTopic","SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParasha","SearchParashaShort","SearchMoadim","SearchMoadimShort","SearchHH","GetLiveVideoListWithAccessCode2","GetNewLiveAudioList2","GetLiveAudioList2"));
+    interface Transport { Response call(String method,Map<String,String> args)throws Exception; }
+    private final Transport transport;
+    Provider(){this(null);}
+    Provider(Transport transport){this.transport=transport;}
     Response soap(String method,Map<String,String> args)throws Exception{
+        if(transport!=null){if(!METHODS.contains(method))throw new IOException("unsupported operation");return transport.call(method,args);}
         if(!METHODS.contains(method))throw new IOException("unsupported operation");
         StringBuilder b=new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><").append(method).append(" xmlns=\"").append(NAMESPACE).append("\">");
         for(Map.Entry<String,String> a:args.entrySet())b.append('<').append(a.getKey()).append('>').append(xml(a.getValue())).append("</").append(a.getKey()).append('>');
@@ -108,7 +112,7 @@ final class Provider {
     static String name(FileData d,boolean he){return he?first(d.Name,d.Name_English,"Kol Halashon"):first(d.Name_English,d.Name,"Kol Halashon");}
     static String appendPath(String a,String b){return a==null||a.isEmpty()?b:a+" / "+b;}
     List<FolderData> folders(int id,String path,String parent,boolean video,boolean he)throws Exception{
-        Response r=soap("GetFolderChildrenList",args("ParentID",String.valueOf(id),"OnlyVideo",video?"1":"0"));
+        Response r;try{r=soap("GetFolderChildrenList",args("ParentID",String.valueOf(id),"OnlyVideo",video?"1":"0"));}catch(Exception e){if(path==null||path.isEmpty())throw e;r=new Response();}
         if(r.rows.isEmpty()&&path!=null&&!path.isEmpty())r=soap("GetFolderChildrenListByPath",args("ParentPath",path,"OnlyVideo",video?"1":"0"));
         List<FolderData> list=new ArrayList<>();
         for(Record rec:r.rows)if(rec.has("TreeID")&&rec.has("Path")){FolderData d=folder(rec,parent);d.PathDesc=appendPath(parent,folderName(d,he));list.add(d);}
@@ -136,7 +140,7 @@ final class Provider {
         for(Record r:res.rows)if(!r.type.equalsIgnoreCase("SearchTopic")&&!r.type.equalsIgnoreCase("SearchRabbi")&&!r.get("FileName").isEmpty())files.put(r.get("FileName"),file(r,r.get("FolderDesc")));
         for(Record r:res.rows)if(r.type.equalsIgnoreCase("SearchTopic")||r.type.equalsIgnoreCase("SearchRabbi")||r.has("Folder")){
             Hit h=new Hit();h.file=files.get(r.get("FileName"));h.path=r.get("Folder");h.description=r.get("FolderDesc");
-            h.rabbi=he?first(r.get("HebrewSearchName"),r.get("EnglishSearchName"),r.get("PromptName")):first(r.get("EnglishSearchName"),r.get("HebrewSearchName"),r.get("PromptName"));
+            h.rabbi=he?first(r.get("HebrewSearchName"),r.get("HebrewRavName"),r.get("EnglishSearchName"),r.get("EnglishRavName"),r.get("PromptName"),r.get("RavCode")):first(r.get("EnglishSearchName"),r.get("EnglishRavName"),r.get("HebrewSearchName"),r.get("HebrewRavName"),r.get("PromptName"),r.get("RavCode"));
             h.title=h.file!=null?first(h.file.Title,h.rabbi):first(r.get("PromptName"),h.description,h.rabbi);
             if(h.file!=null){h.file.PathDesc=h.description;h.rabbi=name(h.file,he);used.add(h.file.FileName);}
             if(h.file!=null||!h.path.isEmpty())hits.add(h);

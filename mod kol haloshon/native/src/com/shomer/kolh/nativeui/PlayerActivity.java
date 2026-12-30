@@ -13,7 +13,7 @@ import java.util.Locale;
 public final class PlayerActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private PlaybackService.Spec expected;private Look look;private boolean full,landscape,closed,started,he;
-    private TextView title,sub,state,times,help;private ProgressBar progress;private LinearLayout controls;private SurfaceView surface;private SurfaceHolder attached;private long surfaceToken;
+    private TextView title,sub,state,times,help;private ProgressBar progress;private LinearLayout controls;private SurfaceView surface;private FrameLayout videoFrame;private SurfaceHolder attached;private long surfaceToken;
     private long id;private int pressed=-1;private long pressedId;private int screenEpoch,keyEpoch;
     private final Runnable update=new Runnable(){public void run(){if(closed||!started)return;renderState();main.postDelayed(this,300);}};
     private String t(String en,String heb){return he?heb:en;}
@@ -45,7 +45,7 @@ public final class PlayerActivity extends Activity {
                 public void surfaceChanged(SurfaceHolder h,int f,int w,int hgt){if(surfaceToken==token){attached=h;PlaybackService.attachSurface(token,h);}}
                 public void surfaceDestroyed(SurfaceHolder h){if(surfaceToken==token)attached=null;PlaybackService.attachSurface(token,null);}
             });
-            root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));root.setBackgroundColor(Color.BLACK);
+            videoFrame=new FrameLayout(this);videoFrame.setBackgroundColor(Color.BLACK);FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);videoFrame.addView(surface,vp);root.addView(videoFrame,new LinearLayout.LayoutParams(-1,0,1));root.setBackgroundColor(Color.BLACK);
         }else{
             TextView glyph=look.label("♫",38,look.accent,true);glyph.setGravity(Gravity.CENTER);glyph.setContentDescription(t("Audio","אודיו"));root.addView(glyph,new LinearLayout.LayoutParams(-1,0,1));root.addView(title);root.addView(sub);
         }
@@ -69,7 +69,10 @@ public final class PlayerActivity extends Activity {
         if(expected==null||state==null)return;PlaybackService.Snapshot ss=PlaybackService.snapshot;
         if(ss.spec==null||!expected.same(ss.spec)){state.setText(t("Connecting…","מתחבר…"));return;}
         id=ss.id;
-        if(attached!=null&&expected.video)PlaybackService.attachSurface(surfaceToken,attached);
+        if(attached!=null&&expected.video){PlaybackService.attachSurface(surfaceToken,attached);if(videoFrame!=null&&ss.width>0&&ss.height>0&&videoFrame.getWidth()>0&&videoFrame.getHeight()>0){
+            float scale=Math.min(videoFrame.getWidth()/(float)ss.width,videoFrame.getHeight()/(float)ss.height);int w=Math.round(ss.width*scale),h=Math.round(ss.height*scale);
+            android.view.ViewGroup.LayoutParams current=surface.getLayoutParams();if(current.width!=w||current.height!=h)surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+        }}
         String status;
         switch(ss.state){case PLAYING:status=t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=t("Playback unavailable • OK to retry","הנגן אינו זמין • נסה שוב");break;case COMPLETED:status=t("Finished • OK to replay","הסתיים • נגן שוב");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
         String mode=expected.local?t("OFFLINE","ללא רשת"):expected.live?t("LIVE","חי"):expected.video?t("VIDEO","וידאו"):t("AUDIO","אודיו");
@@ -80,6 +83,7 @@ public final class PlayerActivity extends Activity {
     }
     private void act(String action,int amount){if(id!=0)PlaybackService.command(id,action,amount);}
     private boolean mapped(int code){return code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU||code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2||code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER||code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT||code==KeyEvent.KEYCODE_DPAD_UP||code==KeyEvent.KEYCODE_DPAD_DOWN;}
+    @Override public boolean dispatchKeyEvent(KeyEvent e){if(mapped(e.getKeyCode())){if(e.getAction()==KeyEvent.ACTION_DOWN)return onKeyDown(e.getKeyCode(),e);if(e.getAction()==KeyEvent.ACTION_UP)return onKeyUp(e.getKeyCode(),e);return true;}return super.dispatchKeyEvent(e);}
     @Override public boolean onKeyDown(int code,KeyEvent e){if(mapped(code)){if(e.getRepeatCount()==0){pressed=code;pressedId=id;keyEpoch=screenEpoch;}return true;}return super.onKeyDown(code,e);}
     @Override public boolean onKeyUp(int code,KeyEvent e){
         if(mapped(code)){boolean ok=pressed==code&&pressedId==id&&keyEpoch==screenEpoch&&!e.isCanceled();pressed=-1;if(!ok)return true;

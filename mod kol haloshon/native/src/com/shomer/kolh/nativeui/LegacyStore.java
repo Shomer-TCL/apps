@@ -11,7 +11,7 @@ final class LegacyStore {
     final Context ctx; final MyApp app;
     LegacyStore(Context c) { ctx=c.getApplicationContext(); app=(MyApp)ctx; }
     // Existing serialized classes are part of the original APK. Compile-only stubs are never packaged.
-    Hashtable<String,BookmarkItem> bookmarks(){ synchronized(LOCK){return new Hashtable<>(app.Bookmarks());} }
+    Hashtable<String,BookmarkItem> bookmarks(){ synchronized(LOCK){return app.Bookmarks()==null?new Hashtable<>():new Hashtable<>(app.Bookmarks());} }
     private void write(String name, Object data) throws IOException {
         File file=ctx.getDatabasePath(name); File parent=file.getParentFile();
         if(!parent.exists() && !parent.mkdirs()) throw new IOException("storage unavailable");
@@ -40,7 +40,7 @@ final class LegacyStore {
     boolean add(String key,BookmarkItem item) throws IOException {
         if(key==null||key.length()==0)throw new IOException("missing record identity");
         synchronized(LOCK) {
-            Hashtable<String,BookmarkItem> next=bookmarks();
+            if(app.Bookmarks()==null)throw new IOException("invalid legacy bookmark data");Hashtable<String,BookmarkItem> next=bookmarks();
             if(next.containsKey(key))return false;
             next.put(key,item); write("bookmarks.xml",next);
             app.Bookmarks().clear(); app.Bookmarks().putAll(next); return true;
@@ -48,14 +48,14 @@ final class LegacyStore {
     }
     void remove(Collection<String> keys) throws IOException {
         synchronized(LOCK) {
-            Hashtable<String,BookmarkItem> next=bookmarks();
+            if(app.Bookmarks()==null)throw new IOException("invalid legacy bookmark data");Hashtable<String,BookmarkItem> next=bookmarks();
             for(String key:keys)next.remove(key);
             write("bookmarks.xml",next); app.Bookmarks().clear(); app.Bookmarks().putAll(next);
         }
     }
     int position(String key,String display,boolean local) {
         synchronized(LOCK) {
-            Hashtable<String,RecentFileItem> items=app.RecentFiles();
+            Hashtable<String,RecentFileItem> items=app.RecentFiles();if(items==null)return 0;
             RecentFileItem entry=items.get(key);
             if(entry==null && local)for(RecentFileItem candidate:items.values())if(display.equalsIgnoreCase(candidate.DisplayName)){entry=candidate; break;}
             if(entry==null||entry.Position==null||entry.LastSaved==null||System.currentTimeMillis()-entry.LastSaved.getTime()>=2592000000L)return 0;
@@ -65,7 +65,7 @@ final class LegacyStore {
     void savePosition(String key,String display,int position) throws IOException {
         if(key==null||key.isEmpty())return;
         synchronized(LOCK) {
-            Hashtable<String,RecentFileItem> next=new Hashtable<>(app.RecentFiles());
+            if(app.RecentFiles()==null)throw new IOException("invalid legacy playback data");Hashtable<String,RecentFileItem> next=new Hashtable<>(app.RecentFiles());
             long now=System.currentTimeMillis();
             Iterator<RecentFileItem> it=next.values().iterator();
             while(it.hasNext()){RecentFileItem e=it.next(); if(e.LastSaved==null||now-e.LastSaved.getTime()>=2592000000L)it.remove();}
@@ -90,5 +90,5 @@ final class LegacyStore {
         }
         return file.delete();
     }
-    static String safeName(String value) { String s=value==null?"":value.replaceAll("[\\\\/\\x00-\\x1f]","_").trim();return s.isEmpty()||s.equals(".")||s.equals("..")?"Unknown":s.length()>120?s.substring(0,120):s; }
+    static String safeName(String value) { String s=value==null?"":value.replaceAll("[\\\\/\\x00-\\x1f]","_").trim();if(s.isEmpty()||s.equals(".")||s.equals(".."))return "Unknown";int bytes=0,i=0;while(i<s.length()){int cp=s.codePointAt(i);int n=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;if(bytes+n>230)break;bytes+=n;i+=Character.charCount(cp);}return s.substring(0,i); }
 }

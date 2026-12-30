@@ -1,0 +1,48 @@
+package com.shomer.kolh.nativeui;
+import com.khl.kiosk.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+public final class ProviderTest {
+ static int checks;
+ static void expect(boolean yes,String label){checks++;if(!yes)throw new AssertionError(label);}
+ static Provider.Response parse(String body)throws Exception{
+  return Provider.parse(new ByteArrayInputStream(("<soap:Envelope xmlns:soap='http://schemas.xmlsoap.org/soap/envelope/'><soap:Body>"+body+"</soap:Body></soap:Envelope>").getBytes(StandardCharsets.UTF_8)));
+ }
+ static String folder="<FolderInfo><TreeID>10</TreeID><ParentID>0</ParentID><Path>qa/path</Path><PromptDescEnglish>Example folder</PromptDescEnglish><PromptDesc>בדיקה</PromptDesc><NumberOfLeaves>7</NumberOfLeaves><NumberOfLeavesVideo>3</NumberOfLeavesVideo><TreeEdge>true</TreeEdge><Video>true</Video></FolderInfo>";
+ static String file="<Files><FileName>synthetic001.mp3</FileName><Title>Synthetic lecture</Title><RavNameEng>Example Rabbi</RavNameEng><RavNameHeb>רב בדיקה</RavNameHeb><FileLength>90</FileLength><FileLengthVideo>85</FileLengthVideo><Video>true</Video><Audio>true</Audio><HdVideo>true</HdVideo><FileSize>1024</FileSize><FileSizeVideo>2048</FileSizeVideo></Files>";
+ public static void main(String[] argv)throws Exception{
+  List<String> ops=new ArrayList<>();List<Map<String,String>> params=new ArrayList<>();
+  Provider p=new Provider((m,a)->{ops.add(m);params.add(new LinkedHashMap<>(a));
+   if(m.equals("GetFolderChildrenList"))throw new IOException("fixture failure");if(m.equals("GetFolderChildrenListByPath")||m.equals("GetFolderRowFromPath"))return parse("<Response>"+folder+"</Response>");
+   if(m.equals("GetFilesForPath"))return parse("<GetFilesForPathResult><diffgr:diffgram xmlns:diffgr='urn:test'><NewDataSet>"+file+"</NewDataSet></diffgr:diffgram></GetFilesForPathResult>");
+   if(m.startsWith("GetLive"))return parse("<GetLiveVideoListWithAccessCode2Result><string>Synthetic Live;qaVideo1234.mp4;1234</string><string>Open;qaVideo9999.mp4;@@@@@@</string></GetLiveVideoListWithAccessCode2Result>");
+   if(m.equals("GetNewLiveAudioList2"))return parse("<Result><string>Replay;qa1234sample.mp3;@@@@@@</string></Result>");
+   if(m.equals("SearchRabbi"))return parse("<NewDataSet><SearchRabbi><Folder>qa/path</Folder><FolderDesc>Folder description</FolderDesc><HebrewRavName>רב בדיקה</HebrewRavName><EnglishRavName>Example Rabbi</EnglishRavName><RavCode>1234</RavCode></SearchRabbi></NewDataSet>");
+   return parse("<NewDataSet><SearchTopic><Folder>qa/path</Folder><FolderDesc>Folder desc</FolderDesc><EnglishSearchName>Example Rabbi</EnglishSearchName><HebrewSearchName>בדיקה</HebrewSearchName><FileName>synthetic001.mp3</FileName></SearchTopic><SearchTopic><Folder>qa/second</Folder><FolderDesc>Another folder</FolderDesc><EnglishSearchName>Example Rabbi</EnglishSearchName></SearchTopic>"+file+"</NewDataSet>");
+  });
+  List<FolderData> folders=p.folders(0,"qa",null,true,false);expect(folders.size()==1,"fallback folder");expect(folders.get(0).NumberOfLeaves==7&&folders.get(0).NumberOfLeavesVideo==3,"counts");expect(params.get(1).get("OnlyVideo").equals("1"),"video filter");
+  expect(Provider.folderName(folders.get(0),true).equals("בדיקה"),"Hebrew folder");expect(ops.get(1).equals("GetFolderChildrenListByPath"),"fallback operation");
+  List<FileData> files=p.files("qa/path","folder");expect(files.size()==1,"files");FileData f=files.get(0);expect(f.Audio&&f.Video&&f.HD,"availability");expect(f.FileLength==90&&f.FileLengthVideo==85&&f.FileSizeVideo==2048,"metadata");
+  expect(p.archiveUri(f,true,false,true).endsWith("&FileType=video"),"legacy video download");expect(p.archiveUri(f,true,false,false).endsWith("&FileType=hd"),"legacy video play");expect(!p.archiveUri(f,false,false,false).contains("FileType"),"legacy audio");
+  String[] types={"TOPIC","RABBI","DAFYOMI","PARASHA","MOADIM","HH"},methods={"SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParashaShort","SearchMoadimShort","SearchHH"};
+  for(int i=0;i<types.length;i++){
+   List<Provider.Hit> hits=p.search(types[i],"sample","Hebrew|English|Idish|Franch|Spanish|OtherLang",true,true,true,false);
+   expect(ops.get(ops.size()-1).equals(methods[i]),"category "+types[i]);
+   Map<String,String> a=params.get(params.size()-1);expect(a.get("SearchLanguage").contains("Idish")&&a.get("SearchLanguage").contains("Franch"),"legacy languages");
+   if(i==0){expect(a.get("ExactMatch").equals("1")&&a.get("IncludeFiles").equals("1"),"topic options");expect(hits.size()==2&&hits.get(0).file!=null,"file and folder search");}
+   if(i==1){expect(a.get("RavName").equals("sample"),"rabbi text");expect(hits.get(0).rabbi.equals("Example Rabbi"),"rabbi schema");}
+  }
+  int requestCount=ops.size();p.findFolder("qa/path","desc");p.findFolder("qa/path","desc");expect(ops.size()==requestCount+1,"deduplicated folder hydration");
+  List<Provider.Live> live=p.live(true,false,false);expect(live.size()==2,"live selection");expect(live.get(0).locked()&&!live.get(0).accepts("wrong"),"wrong code denied");expect(live.get(1).accepts(""),"unguarded item");
+  boolean denied=false;try{p.liveUri(live.get(0),"wrong");}catch(IOException e){denied=true;}expect(denied,"no media URI before code");expect(p.liveUri(live.get(0),"1234").startsWith("rtsp://www.kolhashiurim.com:1935/live/"),"native route after code only");
+  Provider.Live replay=p.live(false,true,true).get(0);expect(p.liveUri(replay,"").endsWith("1234/qa1234sample.mp3"),"archived audio route and ID");
+  expect(params.get(params.size()-1).get("Hozrim").equals("1"),"replay mode");expect(params.get(params.size()-1).get("English").equals("0"),"Hebrew live titles");
+  for(String url:Arrays.asList("http://example.com/a","file:///tmp/a","javascript:foo","http://api.kolhalashon.com@evil.test/a","https://api.kolhalashon.com:9999/a"))expect(!Provider.trusted(url),"deny unrelated route");
+  expect(Provider.xml("<&\"'").equals("&lt;&amp;&quot;&apos;"),"escape search input");boolean fault=false;try{parse("<soap:Fault><faultstring>server unavailable</faultstring></soap:Fault>");}catch(IOException x){fault=true;}expect(fault,"SOAP fault distinct from empty");
+  expect(parse("<Response/>").rows.isEmpty(),"empty results");
+  expect(parse("<Files><FileName>qa&amp;safe.mp3</FileName></Files>").rows.get(0).get("FileName").equals("qa&safe.mp3"),"entity decoding");
+  boolean dtd=false;try{Provider.parse(new ByteArrayInputStream("<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///not-read'>]><x><FileName>&e;</FileName></x>".getBytes(StandardCharsets.UTF_8)));}catch(Exception rejected){dtd=true;}expect(dtd,"DTD rejected before entity access");
+  System.out.println("PASS "+checks+" synthetic provider contract checks (no network or playback)");
+ }
+}

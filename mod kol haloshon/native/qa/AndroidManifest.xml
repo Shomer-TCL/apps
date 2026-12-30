@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.shomer.kolh.nativeqa" android:versionCode="1" android:versionName="1">
+ <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="28"/>
+ <application android:label="Kol synthetic QA"/>
+ <instrumentation android:name="com.shomer.kolh.nativeqa.Journey" android:targetPackage="com.shomer.kolh" android:functionalTest="true" android:handleProfiling="false"/>
+</manifest>

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       input_asset_id:
-        description: Exact restricted draft-release input asset ID
+        description: Exact restricted draft-release input asset ID; 965819222 selects the native 2.54 offline review candidate
         required: true
         type: string
 permissions:
@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    if: ${{ inputs.input_asset_id != '965819222' }}
     name: Exact package-only rebuild and offline Android 11 launch
     permissions:
       contents: write
@@ -41,6 +42,32 @@ jobs:
           path: |
             ${{ runner.temp }}/kol-proof/kol-halashon-unsigned.apk
             ${{ runner.temp }}/kol-proof/proof.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  native-offline:
+    if: ${{ inputs.input_asset_id == '965819222' }}
+    name: Native 240x320 keypad, synthetic media and legacy data tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify native candidate entirely offline in guest
+        run: bash 'mod kol haloshon/native/ci-native.sh'
+      - name: Upload synthetic-tested unsigned review candidate only
+        if: ${{ success() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: kol-native-2.54-review-not-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-2.54-unsigned-testing.apk
+            ${{ runner.temp }}/kol-native-proof/proof.json
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
