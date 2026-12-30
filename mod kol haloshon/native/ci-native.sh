@@ -134,8 +134,15 @@ timeout 60s "$ADB" wait-for-device
 "$ADB" shell 'svc wifi disable; svc data disable; cmd connectivity airplane-mode enable' || true
 # Fail closed: guest cannot reach any non-loopback service, including both IP
 # versions. No lecture is selected and no playback is activated in the UI test.
-"$ADB" shell 'iptables -I OUTPUT 1 ! -o lo -j REJECT && ip6tables -I OUTPUT 1 ! -o lo -j REJECT'
-fence() { "$ADB" shell 'iptables -C OUTPUT ! -o lo -j REJECT && ip6tables -C OUTPUT ! -o lo -j REJECT'; }
+"$ADB" shell 'iptables -w 10 -I OUTPUT 1 ! -o lo -j REJECT && ip6tables -w 10 -I OUTPUT 1 ! -o lo -j REJECT'
+fence() {
+  "$ADB" shell 'iptables -w 10 -C OUTPUT ! -o lo -j REJECT && ip6tables -w 10 -C OUTPUT ! -o lo -j REJECT'
+  # Require the reject as the first rule in both families, not merely somewhere in OUTPUT.
+  local v4 v6
+  v4=$("$ADB" shell 'iptables -w 10 -S OUTPUT' | tr -d '\r' | awk '/^-A OUTPUT / && !seen {print; seen=1}')
+  v6=$("$ADB" shell 'ip6tables -w 10 -S OUTPUT' | tr -d '\r' | awk '/^-A OUTPUT / && !seen {print; seen=1}')
+  [[ "$v4" == '-A OUTPUT ! -o lo -j REJECT'* && "$v6" == '-A OUTPUT ! -o lo -j REJECT'* ]]
+}
 fence
 echo 'PASS: guest external IPv4/IPv6 egress denied before APK install.'
 "$ADB" shell input keyevent KEYCODE_WAKEUP
@@ -157,6 +164,8 @@ sha256sum "$base/work/build/native-unsigned.apk" "$base/native-aligned.apk" "$ba
 fence
 "$ADB" install -g "$base/native-test.apk"
 "$ADB" install "$base/qa-test.apk"
+fence
+echo "PASS: both guest egress fences remain first after installation."
 "$ADB" shell wm density 120
 # Generate original silent audio and plain-color test video locally. No external
 # music, images, video, or audio is retrieved, and no real provider URL is played.
