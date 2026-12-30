@@ -58,6 +58,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Install host-only synthetic fixture generator
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -1
       - name: Verify native candidate entirely offline in guest
         run: bash 'mod kol haloshon/native/ci-native.sh'
       - name: Upload synthetic-tested unsigned review candidate only
