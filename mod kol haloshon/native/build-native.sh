@@ -28,8 +28,8 @@ PY2
 test -f "$work/dex/classes.dex"
 python3 "$src/patch_apk.py" "$base" "$work/dex/classes.dex" "$work/native-unsigned.apk" "$apktool"
 "$tools/aapt" dump badging "$work/native-unsigned.apk" > "$work/badging.txt"
-grep -F "package: name='com.shomer.kolh' versionCode='2' versionName='0.1.1'" "$work/badging.txt"
-grep -F "application-label:'Kol Haloshon'" "$work/badging.txt"
+grep -F "package: name='com.shomer.kolh.debug' versionCode='260' versionName='2.60'" "$work/badging.txt"
+grep -F "application-label:'Kol Haloshon.debug'" "$work/badging.txt"
 grep -F "launchable-activity: name='com.shomer.kolh.nativeui.HomeActivity'" "$work/badging.txt"
 grep -F "sdkVersion:'21'" "$work/badging.txt"
 grep -F "targetSdkVersion:'28'" "$work/badging.txt"
@@ -38,4 +38,4 @@ grep -F "targetSdkVersion:'28'" "$work/badging.txt"
 grep -F 'com.shomer.kolh.nativeui.PlaybackService' "$work/manifest.txt"
 ! grep -F 'android.intent.action.PHONE_STATE' "$work/manifest.txt"
 ! grep -F 'com.khl.kiosk.KhlMediaPlayer' "$work/manifest.txt"
-echo 'PASS: production package, retained target/catalog and exact compiled artifacts; native launcher, player, and internal audio service declared.'
+echo 'PASS: isolated debug package, retained target/catalog and exact compiled artifacts; native launcher, player, and internal audio service declared.'
