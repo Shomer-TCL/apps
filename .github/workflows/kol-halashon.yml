@@ -71,9 +71,9 @@ jobs:
         if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: kol-native-2.54-review-not-release-${{ github.sha }}-${{ github.run_attempt }}
+          name: kol-native-2.54-debug-review-not-release-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-2.54-unsigned-testing.apk
+            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-2.54-debug-unsigned-testing.apk
             ${{ runner.temp }}/kol-native-proof/proof.json
           if-no-files-found: error
           retention-days: 7

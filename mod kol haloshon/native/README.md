@@ -98,3 +98,13 @@ The result exports an unsigned **review** candidate and proof with `release_read
 4. Until the actual provider compatibility requirement is met, **do not replace the Store
    release**, do not sign/publish the candidate as fully compatible; a limited testing binary
    is separate and only if the owner explicitly requests it.
+
+## Temporary separate-package physical-test variant only
+This branch implements the owner-authorized temporary Store test. Package and launcher label are
+`com.shomer.kolh.debug` and `Kol Haloshon.debug`; version 2.54/254. The native class namespace is
+unchanged. The resource package, legacy hard-coded private data paths and BuildConfig application
+ID are isolated; the primary DEX is reassembled from exact baseline smali with only these identity
+changes. Public downloads are isolated under Music/Movies/KolHalashon.debug. The existing 2.53 and
+its personal data are not upgraded or modified. QA installs both packages side by side in a fenced
+guest and verifies separate download paths. No general browser or provider behavior changes.
+Synthetic QA alone cannot validate actual provider compatibility; release_ready remains false.

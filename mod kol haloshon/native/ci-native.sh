@@ -53,7 +53,8 @@ mkdir "$base/work/host"
 javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
 grep -F 'PASS 46 synthetic provider contract checks' "$base/work/host-proof.txt"
-bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build"
+curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
+bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
 # Build the test-only instrumentation APK from its separate source; this is never exported.
 mkdir "$base/work/qa-classes" "$base/work/qa-dex"
 javac -source 8 -target 8 -cp "$platform" -d "$base/work/qa-classes" "$src/qa/Journey.java"
@@ -162,7 +163,11 @@ for f in native qa; do
 done
 sha256sum "$base/work/build/native-unsigned.apk" "$base/native-aligned.apk" "$base/native-test.apk" > "$base/before-test.sha256"
 fence
+"$ADB" install -g "$base/work/original.apk"
 "$ADB" install -g "$base/native-test.apk"
+"$ADB" shell pm path com.shomer.kolh | grep -F package:
+"$ADB" shell pm path com.shomer.kolh.debug | grep -F package:
+"$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon; echo stable-sentinel > /sdcard/Music/KolHalashon/stable.txt; echo stable-sentinel > /sdcard/Movies/KolHalashon/stable.txt'
 "$ADB" install "$base/qa-test.apk"
 fence
 echo "PASS: both guest egress fences remain first after installation."
@@ -171,21 +176,21 @@ echo "PASS: both guest egress fences remain first after installation."
 # music, images, video, or audio is retrieved, and no real provider URL is played.
 ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 90 -c:a libmp3lame -b:a 64k "$base/synthetic.mp3"
 ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -t 90 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart "$base/synthetic.mp4"
-"$ADB" shell "mkdir -p '/sdcard/Music/KolHalashon/Audio QA' '/sdcard/Movies/KolHalashon/Video QA'"
-"$ADB" push "$base/synthetic.mp3" '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3'
-"$ADB" push "$base/synthetic.mp4" '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4'
+"$ADB" shell "mkdir -p '/sdcard/Music/KolHalashon.debug/Audio QA' '/sdcard/Movies/KolHalashon.debug/Video QA'"
+"$ADB" push "$base/synthetic.mp3" '/sdcard/Music/KolHalashon.debug/Audio QA/Synthetic audio.mp3'
+"$ADB" push "$base/synthetic.mp4" '/sdcard/Movies/KolHalashon.debug/Video QA/Synthetic video.mp4'
 for mode in seed journey resume; do
   fence
-  "$ADB" shell am force-stop com.shomer.kolh
+  "$ADB" shell am force-stop com.shomer.kolh.debug
   "$ADB" shell am force-stop com.shomer.kolh.nativeqa
   timeout 240s "$ADB" shell am instrument -w -r -e mode "$mode" com.shomer.kolh.nativeqa/com.shomer.kolh.nativeqa.Journey | tee "$base/$mode-result.txt"
   grep -Eq 'PASS [0-9]+ native synthetic checks' "$base/$mode-result.txt"
   grep -F 'INSTRUMENTATION_CODE: -1' "$base/$mode-result.txt"
 done
-"$ADB" shell am force-stop com.shomer.kolh
+"$ADB" shell am force-stop com.shomer.kolh.debug
 fence
 sha256sum -c "$base/before-test.sha256"
-if "$ADB" logcat -b crash -d -s AndroidRuntime:E | grep -F 'Process: com.shomer.kolh'; then echo 'App crash in synthetic journey' >&2;exit 1;fi
+if "$ADB" logcat -b crash -d -s AndroidRuntime:E | grep -F 'Process: com.shomer.kolh.debug'; then echo 'App crash in synthetic journey' >&2;exit 1;fi
 # Verify the exact bundled database survived initial native installation, not merely APK packaging.
 python3 - "$base/work/original.apk" "$base" <<'PY2'
 import hashlib,sys,zipfile
@@ -193,16 +198,19 @@ from pathlib import Path
 with zipfile.ZipFile(sys.argv[1]) as z:
  (Path(sys.argv[2])/'catalog-hash').write_text(hashlib.sha256(z.read('assets/AndroidKhlDb.mp3')).hexdigest())
 PY2
-"$ADB" shell sha256sum /data/data/com.shomer.kolh/databases/AndroidKhlDb.sqlite | grep -F "$(cat "$base/catalog-hash")"
+"$ADB" shell sha256sum /data/data/com.shomer.kolh.debug/databases/AndroidKhlDb.sqlite | grep -F "$(cat "$base/catalog-hash")"
+"$ADB" shell cat /sdcard/Music/KolHalashon/stable.txt | grep -Fx stable-sentinel
+"$ADB" shell cat /sdcard/Movies/KolHalashon/stable.txt | grep -Fx stable-sentinel
+"$ADB" shell pm path com.shomer.kolh | grep -F package:
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.54-unsigned-testing.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.54-debug-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-2.54-unsigned-testing.apk'
+apk=out/'shomer-kol-native-2.54-debug-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.54','package':'com.shomer.kolh','candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':46,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.54','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':46,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3
