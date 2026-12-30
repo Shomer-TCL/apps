@@ -78,7 +78,7 @@ final class Provider {
         c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setInstanceFollowRedirects(false);return c;
     }
     // Fixed operation set, no external URL/address entry point.
-    static final Set<String> METHODS=new HashSet<>(Arrays.asList("GetFolderChildrenList","GetFolderChildrenListByPath","GetFilesForPath","GetFolderRowFromPath","SearchTopic","SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParasha","SearchParashaShort","SearchMoadim","SearchMoadimShort","SearchHH","GetLiveVideoListWithAccessCode2","GetNewLiveAudioList2","GetLiveAudioList2"));
+    static final Set<String> METHODS=new HashSet<>(Arrays.asList("GetFolderChildrenList","GetFolderChildrenListByPath","GetFilesForPath","GetFolderRowFromPath","SearchTopic","SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParasha","SearchParashaShort","SearchMoadim","SearchMoadimShort","SearchHH","GetLiveVideoListWithAccessCode2","GetNewLiveAudioList2"));
     interface Transport { Response call(String method,Map<String,String> args)throws Exception; }
     interface Resolver { String resolve(String route)throws Exception; }
     private final Transport transport;private final Resolver resolver;
@@ -207,15 +207,14 @@ final class Provider {
         if(description!=null&&!description.isEmpty()){String[] parts=description.split(",");String leaf=parts[parts.length-1].trim();if(!leaf.isEmpty()&&!leaf.matches("[0-9]+"))return leaf;}
         return first(name,description,prompt);
     }
-    static class Live {String id,title;private String code;boolean video,replay,legacyAudio;
+    static class Live {String id,title;private String code;boolean video,replay;
         boolean locked(){return code!=null&&!code.isEmpty()&&!code.equals("@@@@@@");}
         boolean accepts(String input){return !locked()||code.equals(input);}
     }
-    List<Live> live(boolean video,boolean replay,boolean he)throws Exception{return live(video,replay,he,false);}
-    List<Live> live(boolean video,boolean replay,boolean he,boolean legacyAudio)throws Exception{
-        Response res=soap(video?"GetLiveVideoListWithAccessCode2":legacyAudio?"GetLiveAudioList2":"GetNewLiveAudioList2",args("Hozrim",replay?"1":"0","English",he?"0":"1"));
+    List<Live> live(boolean video,boolean replay,boolean he)throws Exception{
+        Response res=soap(video?"GetLiveVideoListWithAccessCode2":"GetNewLiveAudioList2",args("Hozrim",replay?"1":"0","English",he?"0":"1"));
         List<Live> out=new ArrayList<>();
-        for(String row:res.live){String[] fields=row.split(";",-1);if(fields.length<2||fields[1].isEmpty())continue;Live x=new Live();x.title=fields[0];x.id=fields[1];x.code=fields.length>2?fields[2]:null;x.video=video;x.replay=replay;x.legacyAudio=!video&&legacyAudio;out.add(x);}
+        for(String row:res.live){String[] fields=row.split(";",-1);if(fields.length<2||fields[1].isEmpty())continue;Live x=new Live();x.title=fields[0];x.id=fields[1];x.code=fields.length>2?fields[2]:null;x.video=video;x.replay=replay;out.add(x);}
         return out;
     }
     static boolean unnamedLive(String title){return title==null||title.trim().isEmpty()||title.trim().matches("[0-9]{1,2}:[0-9]{2}\\s*[-–—]?\\s*");}
@@ -275,14 +274,7 @@ final class Provider {
         String id=x.id;if(id.length()<4||unnamedLive(x.title))throw new IOException("No named live broadcast");
         // Current service now returns archive FileIDs (numeric), not old filenames.
         // Apply code admission above before any resolver network request.
-        if(x.replay&&id.matches("[0-9]+")&&!x.legacyAudio)return resolveMedia(encode(id),x.video);
-        if(x.legacyAudio){
-            // The original legacy audio client constructed the WAV name for this older service.
-            if(id.length()<20)throw new IOException("Invalid legacy audio record");
-            String old=id.substring(0,20)+"_001.wav";
-            String uri=API+"mp3/live/"+(x.replay?encode(old.substring(0,4))+"/":"")+encode(old);
-            if(!trusted(uri))throw new IOException("unrecognized media route");return uri;
-        }
+        if(x.replay&&id.matches("[0-9]+"))return resolveMedia(encode(id),x.video);
         String rav=id.substring(0,4);
         if(x.video&&!x.replay)rav=id.substring(id.length()-4);
         if(!x.video){int i=0;while(i<id.length()-4&&!Character.isDigit(id.charAt(i)))i++;rav=i+4<id.length()?id.substring(i,i+4):"0000";}

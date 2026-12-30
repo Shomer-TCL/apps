@@ -148,3 +148,14 @@ Minimal player: compact timeline and softkey bar only; one-time keypad guide; pr
 ## Production 0.1.0
 
 Owner-approved conversion of the exact 2.59 debug runtime. Production restores the stable package com.shomer.kolh, visible label Kol Haloshon, original primary DEX and resources unchanged, and normal Music/Movies/KolHalashon folders. Version name 0.1.0 and code 1 require uninstall of the previous higher-version stable APK before install; uninstall removes app-private state. QA uses a fresh offline AOSP emulator with the signed isolated 2.59 debug reference and verifies stable paths and debug sentinels. This does not establish physical or provider service playback.
+
+### Production 0.1.1: legacy live-audio selector removal
+The original legacy audio metadata operation returned HTTP 200 XML with zero
+records in both title languages. The now/replay selectors use only current
+audio and video lists. Both existing HTTP and legacy RTSP transport settings
+remain available for live broadcasts. The redacted player Details diagnostic
+reports live audio and video preparation failures without broadcast identifiers,
+URLs, or access codes. No playback URL was changed: both current direct stream
+paths remain unverified, and current authorized playback needs the provider's
+supported resolver. The separate archive, offline playback, and download
+features are preserved.

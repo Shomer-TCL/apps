@@ -154,7 +154,7 @@ public final class PlaybackService extends Service {
         }catch(Exception e){error(diagnosticReason(request,"playback",stage,e.getClass().getSimpleName()));}
     }
     static String diagnosticReason(Spec request,String reason,String stage,String code){
-        if(request==null||!request.live||!request.video||request.local)return reason;
+        if(request==null||!request.live||request.local)return reason;
         String transport=request.source.startsWith("rtsp:")?"RTSP":"HTTP";
         return reason+"|"+transport+" / "+(request.key.matches("~khl[0-9]+")?"alias":"legacy")+" / "+stage+" / "+code;
     }

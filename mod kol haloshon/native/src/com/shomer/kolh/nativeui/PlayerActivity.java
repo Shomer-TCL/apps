@@ -142,7 +142,7 @@ public final class PlayerActivity extends Activity {
         }
     }
     private String errorDetails(String reason){
-        int at=reason.indexOf('|');return errorLabel(reason)+(expected.live&&expected.video&&at>=0?"\n"+reason.substring(at+1):"");
+        int at=reason.indexOf('|');return errorLabel(reason)+(expected.live&&at>=0?"\n"+reason.substring(at+1):"");
     }
     private void act(String action,int amount){
         if(id==0)return;

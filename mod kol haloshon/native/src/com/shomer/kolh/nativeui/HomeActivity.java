@@ -328,19 +328,18 @@ public final class HomeActivity extends Activity {
     private <T>void busy(Screen source,Callable<T> job,Result<T> result,ThreadPoolExecutor executor){
         if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));source.future=executor.submit(()->{try{T value=job.call();main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source&&(executor!=mediaIo||active))result.accept(value);});}catch(Exception e){main.post(()->{if(!alive(source,g))return;source.busy=false;if(curr()==source)notice(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Try again","נסה שוב"):t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
     }
-    private boolean liveVideo=false,liveReplay=false,legacyAudio=false;
+    private boolean liveVideo=false,liveReplay=false;
     private void liveMenu(){Screen s=new Screen("live",t("Live shiurim","שיעורים חיים"));liveMenuRows(s);push(s);}
     private void liveMenuRows(Screen s){s.rows=new ArrayList<>();
         s.rows.add(row("format",t("Format","סוג"),liveVideo?t("Video","וידאו"):t("Audio","אודיו"),()->{liveVideo=!liveVideo;liveMenuRows(s);render();}));
         s.rows.add(row("mode",t("Mode","מצב"),liveReplay?t("Archive / Replay","מאגר"):t("Live now","חיים"),()->{liveReplay=!liveReplay;liveMenuRows(s);render();}));
         s.rows.add(row("select",t("Select shiur","בחר שיעור"),"",this::liveList));
-        if(!liveVideo)s.rows.add(row("audio-source",t("Audio source","מקור אודיו"),legacyAudio?t("Legacy audio","אודיו ישן"):t("Current audio","אודיו נוכחי"),()->{legacyAudio=!legacyAudio;liveMenuRows(s);render();}));
-        if(!liveReplay&&(!legacyAudio||liveVideo))s.rows.add(row("transport",t("Live connection","חיבור חי"),liveHls()?t("HTTP streaming","הזרמת HTTP"):t("Legacy RTSP","RTSP ישן"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("liveHls",!liveHls()).apply();liveMenuRows(s);render();}));
+        if(!liveReplay)s.rows.add(row("transport",t("Live connection","חיבור חי"),liveHls()?t("HTTP streaming","הזרמת HTTP"):t("Legacy RTSP","RTSP ישן"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("liveHls",!liveHls()).apply();liveMenuRows(s);render();}));
     }
     private void liveList(){
-        boolean v=liveVideo,replay=liveReplay,lang=he,oldAudio=legacyAudio;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
+        boolean v=liveVideo,replay=liveReplay,lang=he;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
             List<Row> rows=new ArrayList<>();List<Provider.Live> listings;
-            try{listings=provider.live(v,replay,lang,oldAudio);}catch(Exception e){
+            try{listings=provider.live(v,replay,lang);}catch(Exception e){
                 rows.add(row("live-error",t("Could not load broadcasts","לא ניתן לטעון שידורים"),e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Provider unavailable • Retry","השרת אינו זמין • נסה שוב"),s.refresh));
                 rows.add(otherLiveFormat(v));return rows;
             }
@@ -352,7 +351,7 @@ public final class HomeActivity extends Activity {
             }return rows;
         });push(s);s.refresh.run();
     }
-    private Row otherLiveFormat(boolean video){return row("other-format",video?t("Browse audio instead","עבור לאודיו"):t("Browse video instead","עבור לווידאו"),"",()->{liveVideo=!video;legacyAudio=false;pop();liveMenuRows(curr());liveList();});}
+    private Row otherLiveFormat(boolean video){return row("other-format",video?t("Browse audio instead","עבור לאודיו"):t("Browse video instead","עבור לווידאו"),"",()->{liveVideo=!video;pop();liveMenuRows(curr());liveList();});}
     private void bookmarks(String group){
         Screen s=new Screen("bookmarks",group==null?t("Bookmarks","סימניות"):group);s.filter=true;s.refresh=()->bookmarkRows(s,group);bookmarkRows(s,group);push(s);
     }

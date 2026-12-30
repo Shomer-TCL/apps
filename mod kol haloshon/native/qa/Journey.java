@@ -50,7 +50,15 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_F1);choose(home,"Video only");awaitText(home,"Synthetic lecture");check(!adapterTitle(home,"Synthetic audio-only folder"),"video-only excludes hydrated audio folder");
   key(KeyEvent.KEYCODE_F1);choose(home,"Show audio & video");awaitText(home,"Synthetic audio-only folder");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Live shiurim");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Live shiurim");check(!adapterTitle(home,"Audio source")&&adapterTitle(home,"Live connection"),"retired audio source absent, both transports retained");choose(home,"Mode");check(!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Audio source"),"current audio replay mode retained");choose(home,"Select shiur");awaitText(home,"Synthetic audio replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Select shiur");awaitText(home,"Synthetic audio alias");ActivityMonitor am=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Synthetic audio alias");player=waitForMonitorWithTimeout(am,10000);check(player!=null,"current audio alias selected through native menu");
+  long audioDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<audioDeadline)sleep(100);check(server()!=null,"fenced audio service started");sleep(400);
+  Object audioService=server();Field audioSpec=audioService.getClass().getDeclaredField("spec");audioSpec.setAccessible(true);Object audio=audioSpec.get(audioService);check(audio!=null,"current audio selection has session spec");
+  Method audioDiag=audioService.getClass().getDeclaredMethod("diagnosticReason",audio.getClass(),String.class,String.class,String.class);audioDiag.setAccessible(true);
+  String audioValue=(String)audioDiag.invoke(null,audio,"io","prepare callback","MediaPlayer 1/-1004");check(audioValue.equals("io|HTTP / alias / prepare callback / MediaPlayer 1/-1004"),"audio diagnostic shares redacted failure detail");
+  fakeFailure(audioValue);awaitText(player,"Connection error");Method audioDetails=player.getClass().getDeclaredMethod("errorDetails",String.class);audioDetails.setAccessible(true);String audioDisplayed=(String)audioDetails.invoke(player,audioValue);check(audioDisplayed.contains("MediaPlayer 1/-1004")&&!audioDisplayed.contains("~khl4321"),"audio Details exposes code but not ID");
+  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Format");choose(home,"Select shiur");awaitText(home,"Synthetic video alias");ActivityMonitor lm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic video alias");player=waitForMonitorWithTimeout(lm,10000);check(player!=null,"live video alias selected through native menu");
   long liveDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<liveDeadline)sleep(100);check(server()!=null,"fenced live service started");sleep(400);
@@ -105,7 +113,7 @@ public final class Journey extends Instrumentation {
     {"SearchDafYomi","SearchDafYomi","UseHebrew","0","SearchLanguage","ALL"},{"SearchHH","SearchHH","UseHebrew","0","SearchLanguage","ALL"},{"SearchMoadim","SearchMoadim","UseHebrew","0","SearchLanguage","ALL"},{"SearchParashaShort","SearchParashaShort","UseHebrew","0","SearchLanguage","ALL"},{"SearchMoadimShort","SearchMoadimShort","UseHebrew","0","SearchLanguage","ALL"},
     {"SearchTopic-Hebrew","SearchTopic","TopicName","אמונה","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},{"SearchRabbi-Hebrew","SearchRabbi","RavName","אשר אריאלי","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},
     {"GetLiveVideoListWithAccessCode2-archive","GetLiveVideoListWithAccessCode2","Hozrim","1","English","1"},{"GetLiveVideoListWithAccessCode2-now","GetLiveVideoListWithAccessCode2","Hozrim","0","English","1"},
-    {"GetNewLiveAudioList2-archive","GetNewLiveAudioList2","Hozrim","1","English","1"},{"GetNewLiveAudioList2-now","GetNewLiveAudioList2","Hozrim","0","English","1"},{"GetLiveAudioList2-now","GetLiveAudioList2","Hozrim","0","English","1"}};
+    {"GetNewLiveAudioList2-archive","GetNewLiveAudioList2","Hozrim","1","English","1"},{"GetNewLiveAudioList2-now","GetNewLiveAudioList2","Hozrim","0","English","1"}};
   for(String[] operation:operations){
    Map<String,String> values=new LinkedHashMap<>();for(int i=2;i<operation.length;i+=2)values.put(operation[i],operation[i+1]);
    byte[] bytes=(byte[])body.invoke(null,operation[1],values);
@@ -164,7 +172,9 @@ public final class Journey extends Instrumentation {
    if(operation.equals("GetFolderRowFromPath")&&"qa/audio".equals(((Map<?,?>)p[1]).get("FolderPath")))data=f.replace("qa/path","qa/audio").replace("<Video>true</Video>","<Video>false</Video>");
    else if(operation.startsWith("GetFolder"))data=f;else if(operation.equals("GetFilesForPath"))data=file;else if(operation.equals("SearchDafYomi")||operation.equals("SearchHH"))data="";
    else if(operation.startsWith("Search"))data="<SearchTopic><Folder>qa/path</Folder><EnglishSearchName>Example Rabbi</EnglishSearchName><FileName>qa.mp3</FileName></SearchTopic><SearchTopic><Folder>qa/audio</Folder><EnglishSearchName>Synthetic audio-only folder</EnglishSearchName><PromptName>Synthetic audio-only folder</PromptName></SearchTopic>"+file;
-   else if(operation.startsWith("GetLive")||operation.equals("GetNewLiveAudioList2"))data="<string>Synthetic locked;qaVideo1234.mp4;1234</string><string>Synthetic video alias;~khl1234;@@@@@@</string>";
+   else if(operation.equals("GetNewLiveAudioList2")&&"1".equals(((Map<?,?>)p[1]).get("Hozrim")))data="<string>Synthetic audio replay;12345678;@@@@@@</string>";
+   else if(operation.equals("GetNewLiveAudioList2"))data="<string>Synthetic locked;qaAudio4321.mp3;1234</string><string>Synthetic audio alias;~khl4321;@@@@@@</string>";
+   else if(operation.equals("GetLiveVideoListWithAccessCode2"))data="<string>Synthetic locked;qaVideo1234.mp4;1234</string><string>Synthetic video alias;~khl1234;@@@@@@</string>";
    else throw new AssertionError("unexpected fixture operation "+operation);
    return parse.invoke(null,new ByteArrayInputStream(("<Result>"+data+"</Result>").getBytes("UTF-8")));
   });
