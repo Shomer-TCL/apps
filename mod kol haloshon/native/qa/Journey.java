@@ -45,7 +45,7 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);expectText(home,"Browse archive");
   choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Live shiurim");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");sleep(250);check(currentDialogTitle("Enter access code"),"protected live code dialog");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Live shiurim");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
@@ -95,6 +95,28 @@ public final class Journey extends Instrumentation {
  }
  void choose(Activity a,String label){awaitText(a,label);for(int i=0;i<32;i++){int[] p=positions(a,label);if(p[1]<0)throw new AssertionError("missing row "+label);if(p[0]==p[1]){key(KeyEvent.KEYCODE_DPAD_CENTER);return;}key(p[0]<p[1]?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);}throw new AssertionError("couldn't focus "+label);}
  int pageColor(Activity a){AtomicReference<Integer> color=new AtomicReference<>(0);runOnMainSync(()->{android.view.ViewGroup content=a.findViewById(android.R.id.content);if(content!=null&&content.getChildCount()>0&&content.getChildAt(0).getBackground() instanceof android.graphics.drawable.ColorDrawable)color.set(((android.graphics.drawable.ColorDrawable)content.getChildAt(0).getBackground()).getColor());});return color.get();}
- boolean currentDialogTitle(String text){try{android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();return root!=null&&!root.findAccessibilityNodeInfosByText(text).isEmpty();}catch(Exception e){return false;}}
+ boolean currentDialogTitle(String text){
+  try{
+   // The password keyboard can own the active window; check all actual interactive windows.
+   UiAutomation automation=getUiAutomation();
+   android.accessibilityservice.AccessibilityServiceInfo info=automation.getServiceInfo();
+   if((info.flags&android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)==0){
+    info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+    automation.setServiceInfo(info);
+   }
+   android.view.accessibility.AccessibilityNodeInfo active=automation.getRootInActiveWindow();
+   if(active!=null&&!active.findAccessibilityNodeInfosByText(text).isEmpty())return true;
+   for(android.view.accessibility.AccessibilityWindowInfo window:automation.getWindows()){
+    android.view.accessibility.AccessibilityNodeInfo root=window.getRoot();
+    if(root!=null&&!root.findAccessibilityNodeInfosByText(text).isEmpty())return true;
+   }
+   return false;
+  }catch(Exception e){return false;}
+ }
+ void awaitDialogTitle(String title){
+  long end=SystemClock.uptimeMillis()+12000;
+  while(SystemClock.uptimeMillis()<end){if(currentDialogTitle(title)){checks++;return;}sleep(250);}
+  throw new AssertionError("protected live code dialog not visible: "+title);
+ }
  int snapshotPosition()throws Exception{Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field sf=service.getDeclaredField("snapshot");sf.setAccessible(true);Object ss=sf.get(null);Field pos=ss.getClass().getDeclaredField("pos");pos.setAccessible(true);return pos.getInt(ss);}
 }
