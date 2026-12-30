@@ -86,8 +86,10 @@ final class Provider {
     Provider(Transport transport){this(transport,Provider::textGet);}
     Provider(Transport transport,Resolver resolver){this.transport=transport;this.resolver=resolver;}
     Response soap(String method,Map<String,String> args)throws Exception{
-        if(transport!=null){if(!METHODS.contains(method))throw new IOException("unsupported operation");return transport.call(method,args);}
+        if(transport!=null){if(!METHODS.contains(method))throw new IOException("unsupported operation");long begin=Diagnostics.now();Response r=transport.call(method,args);Diagnostics.metadata(method,"1".equals(args.get("Hozrim")),0,r.live.size(),begin,"synthetic");return r;}
         if(!METHODS.contains(method))throw new IOException("unsupported operation");
+        final long begin=Diagnostics.now();int seenStatus=0,seenCount=-1;String outcome="io";
+        try{
         byte[] bytes=wireBody(method,args);
         String route="https://api.kolhalashon.com"+SOAP_PATH;
         for(int redirects=0;redirects<2;redirects++){
@@ -97,7 +99,7 @@ final class Provider {
             c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml; charset=utf-8"); // ASP.NET otherwise misdecodes raw Hebrew UTF-8 despite returning HTTP 200.
             c.setRequestProperty("SOAPAction",NAMESPACE+method);c.setRequestProperty("User-Agent","kSOAP/2.0");c.setRequestProperty("Connection","close");c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}
-            int status=c.getResponseCode();
+            int status=c.getResponseCode();seenStatus=status;
             if(status>=300&&status<400&&redirects==0){
                 String location=c.getHeaderField("Location");
                 if(location!=null){
@@ -105,11 +107,12 @@ final class Provider {
                     if(next.getProtocol().equals("https")&&next.getHost().equalsIgnoreCase("api.kolhalashon.com")&&next.getPath().equals(SOAP_PATH)&&next.getQuery()==null){route=next.toString();continue;}
                 }
             }
-            if(status!=200)throw new IOException("Provider HTTP "+status);
-            String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Provider returned an error page");
-            try(InputStream input=bounded(c.getInputStream(),(method.startsWith("GetLive")||method.equals("GetNewLiveAudioList2"))?32L*1024*1024:16L*1024*1024)){return parse(input);}
+            if(status!=200){outcome="http-error";throw new IOException("Provider HTTP "+status);}
+            String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html")){outcome="invalid-response";throw new IOException("Provider returned an error page");}
+            try(InputStream input=bounded(c.getInputStream(),(method.startsWith("GetLive")||method.equals("GetNewLiveAudioList2"))?32L*1024*1024:16L*1024*1024)){outcome="invalid-response";Response r=parse(input);seenCount=r.live.size();outcome="success";return r;}
         }finally{c.disconnect();}}
-        throw new IOException("Provider redirect unavailable");
+        outcome="http-error";throw new IOException("Provider redirect unavailable");
+        }catch(SocketTimeoutException e){outcome="timeout";throw e;}finally{Diagnostics.metadata(method,"1".equals(args.get("Hozrim")),seenStatus,seenCount,begin,outcome);}
     }
     // Use the exact original APK's bundled kSOAP encoder (not its unbounded network transport).
     // This retains the original .NET serialization, XML namespace/type behavior and ordering

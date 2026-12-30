@@ -122,36 +122,38 @@ public final class PlaybackService extends Service {
         Integer immediate;
         synchronized(recentPositions){immediate=recentPositions.get(request.key);}
         pos=request.live?0:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
+        final long diagStart=Diagnostics.now();if(request.live&&!request.local){Diagnostics.route(request.video,request.source,request.key.matches("~khl[0-9]+"));Diagnostics.stage(request.video,"start","none",null,diagStart);}
         String stage="decoder setup";
         try{
             player=new MediaPlayer();MediaPlayer p=player;
             if(Build.VERSION.SDK_INT>=21)p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());else p.setAudioStreamType(AudioManager.STREAM_MUSIC);
             if(request.video&&surface!=null)p.setDisplay(surface);
             p.setOnVideoSizeChangedListener((m,w,h)->{if(matches(m,token)){width=w;height=h;publish();}});
-            p.setOnPreparedListener(m->{if(!matches(m,token))return;clearPrepareWatchdog();prepared=true;buffering=false;
+            p.setOnPreparedListener(m->{if(!matches(m,token))return;clearPrepareWatchdog();prepared=true;buffering=false;if(request.live&&!request.local)Diagnostics.stage(request.video,"prepared","none",null,diagStart);
                 try{duration=Math.max(0,m.getDuration());if(duration>0&&pos>=duration-10000)pos=0;if(!request.live&&pos>0&&duration>0)seek(pos);}
                 catch(RuntimeException err){duration=0;pos=0;}
                 if(wantPlay&&!seeking&&!ringing&&!answered)startPlay();else if(!wantPlay||ringing||answered){state=State.PAUSED;publish();updateNotification();}work.removeCallbacks(tick);work.post(tick);
             });
             p.setOnSeekCompleteListener(m->{if(matches(m,token))completeSeek();});
-            p.setOnCompletionListener(m->{if(!matches(m,token))return;pos=0;wantPlay=false;state=State.COMPLETED;save(true);releasePlayer();publish();abandonFocus();stopForeground(true);});
+            p.setOnCompletionListener(m->{if(!matches(m,token))return;if(request.live&&!request.local)Diagnostics.stage(request.video,"completed","none",null,diagStart);pos=0;wantPlay=false;state=State.COMPLETED;save(true);releasePlayer();publish();abandonFocus();stopForeground(true);});
             p.setOnInfoListener((m,what,extra)->{
-                if(matches(m,token)){if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START){buffering=true;publish();}
-                else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END){buffering=false;publish();}}
+                if(matches(m,token)){if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START){buffering=true;if(request.live&&!request.local)Diagnostics.stage(request.video,"buffer start","none",null,diagStart);publish();}
+                else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END){buffering=false;if(request.live&&!request.local)Diagnostics.stage(request.video,"buffer end","none",null,diagStart);publish();}}
                 return false;
             });
             p.setOnErrorListener((m,what,extra)->{if(matches(m,token)){
                 String reason=extra==MediaPlayer.MEDIA_ERROR_IO?"io":extra==MediaPlayer.MEDIA_ERROR_TIMED_OUT?"timeout":
                     extra==MediaPlayer.MEDIA_ERROR_UNSUPPORTED?"unsupported":extra==MediaPlayer.MEDIA_ERROR_MALFORMED?"malformed":
                     what==MediaPlayer.MEDIA_ERROR_SERVER_DIED?"decoder":"playback";
+                if(request.live&&!request.local)Diagnostics.stage(request.video,prepared?"playback":"prepare callback",reason,"MediaPlayer "+what+"/"+extra,diagStart);
                 error(diagnosticReason(request,reason,prepared?"playback":"prepare callback","MediaPlayer "+what+"/"+extra));
             }return true;});
-            stage="setDataSource";p.setDataSource(request.source);stage="prepareAsync";p.prepareAsync();
+            stage="setDataSource";if(request.live&&!request.local)Diagnostics.stage(request.video,stage,"none",null,diagStart);p.setDataSource(request.source);stage="prepareAsync";if(request.live&&!request.local)Diagnostics.stage(request.video,stage,"none",null,diagStart);p.prepareAsync();
             // Bounded preparation only: once prepared, Android controls streaming buffers.
             // Do not delay successful onPrepared, and never expire an already working decoder.
-            prepareWatchdog=()->{if(matches(p,token)&&!prepared&&state==State.LOADING)error(diagnosticReason(request,"timeout","prepare watchdog","deadline "+prepareLimitMs(request.local,request.video)+"ms"));};
+            prepareWatchdog=()->{if(matches(p,token)&&!prepared&&state==State.LOADING){if(request.live&&!request.local)Diagnostics.stage(request.video,"prepare watchdog","timeout",null,diagStart);error(diagnosticReason(request,"timeout","prepare watchdog","deadline "+prepareLimitMs(request.local,request.video)+"ms"));}};
             work.postDelayed(prepareWatchdog,prepareLimitMs(request.local,request.video));
-        }catch(Exception e){error(diagnosticReason(request,"playback",stage,e.getClass().getSimpleName()));}
+        }catch(Exception e){if(request.live&&!request.local)Diagnostics.stage(request.video,stage,"playback",null,diagStart);error(diagnosticReason(request,"playback",stage,e.getClass().getSimpleName()));}
     }
     static String diagnosticReason(Spec request,String reason,String stage,String code){
         if(request==null||!request.live||request.local)return reason;

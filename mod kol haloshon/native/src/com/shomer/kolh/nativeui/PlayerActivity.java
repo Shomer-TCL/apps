@@ -12,7 +12,7 @@ import java.util.Locale;
 
 public final class PlayerActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
-    private PlaybackService.Spec expected;private Look look;private boolean full,landscape,closed,started,he;
+    private boolean diagnosticPending;private PlaybackService.Spec expected;private Look look;private boolean full,landscape,closed,started,he;
     private TextView title,sub,state,times,softCenter;private SeekBar progress;private LinearLayout controls,root,body,bar;private SurfaceView surface;private FrameLayout videoFrame;private SurfaceHolder attached;private long surfaceToken;
     private long id;private int pressed=-1,pressedDevice;private long pressedId,pressedTime;private int screenEpoch,keyEpoch;
     private boolean holding;private long touchSession;private int preview=-1;private long holdStarted;
@@ -35,6 +35,8 @@ public final class PlayerActivity extends Activity {
         if(b!=null){full=b.getBoolean("full");landscape=b.getBoolean("landscape");}
         createView();
     }
+    private void exportDiagnostics(){if(!diagnosticPending)diagnosticPending=DiagnosticExport.request(this,he);}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==DiagnosticExport.REQUEST&&diagnosticPending){diagnosticPending=false;DiagnosticExport.result(this,result,data,he);}}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);if(i.getBooleanExtra("return",false)){PlaybackService.Spec s=PlaybackService.snapshot.spec;if(s!=null&&!s.same(expected)){expected=s;id=0;createView();}}}
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("full",full);b.putBoolean("landscape",landscape);super.onSaveInstanceState(b);}
     @Override protected void onStart(){super.onStart();started=true;main.post(update);}
@@ -197,6 +199,7 @@ public final class PlayerActivity extends Activity {
         if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
         if(expected.video){items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
         items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.state==PlaybackService.State.ERROR?errorDetails(ss.errorReason):ss.seekable?clock(ss.duration):"")).setPositiveButton(t("OK","אישור"),null).show());
+        items.add(t("Export diagnostics","יצוא דוח אבחון"));actions.add(this::exportDiagnostics);
         items.add(t("Stop and return","עצור וחזור"));actions.add(this::exitPlayer);
         new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Player options","אפשרויות נגן")).setItems(items.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton(t("Back","חזור"),null).show();
     }

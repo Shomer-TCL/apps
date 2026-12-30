@@ -29,7 +29,7 @@ public final class HomeActivity extends Activity {
     private boolean downloadReceiverRegistered;private Runnable afterPermission;private Screen permissionScreen;private int permissionGeneration;private Catalog.Update availableUpdate;private boolean catalogChecked,catalogUpdating;
     private final boolean[] languages={true,true,true,false,false,false};
     private boolean shortFiles=false;private String query="";private boolean exact=false,include=false;
-    private static final int STORAGE=41;
+    private static final int STORAGE=41;private boolean diagnosticPending;
     static class Row {
         final String id,title,sub;final Runnable press;Runnable bookmark,delete;String deleteName;
         Row(String id,String title,String sub,Runnable press){this.id=id;this.title=title;this.sub=sub;this.press=press;}
@@ -70,6 +70,8 @@ public final class HomeActivity extends Activity {
         store.app.getSettings();he=Boolean.TRUE.equals(store.app.UseHebrew());
         home();PlayerGuide.showFirst(this,he);io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
     }
+    private void exportDiagnostics(){if(!diagnosticPending)diagnosticPending=DiagnosticExport.request(this,he);}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==DiagnosticExport.REQUEST&&diagnosticPending){diagnosticPending=false;DiagnosticExport.result(this,result,data,he);}}
     @Override protected void onResume(){super.onResume();active=true;if(!downloadReceiverRegistered){IntentFilter events=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);events.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);registerReceiver(downloadEvents,events);downloadReceiverRegistered=true;}if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
     @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
     @Override protected void onDestroy(){closed=true;io.shutdownNow();mediaIo.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
@@ -340,12 +342,13 @@ public final class HomeActivity extends Activity {
         boolean v=liveVideo,replay=liveReplay,lang=he;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
             List<Row> rows=new ArrayList<>();List<Provider.Live> listings;
             try{listings=provider.live(v,replay,lang);}catch(Exception e){
+                Diagnostics.list(v,replay,-1,-1,false);
                 rows.add(row("live-error",t("Could not load broadcasts","לא ניתן לטעון שידורים"),e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Provider unavailable • Retry","השרת אינו זמין • נסה שוב"),s.refresh));
                 rows.add(otherLiveFormat(v));return rows;
             }
             for(Provider.Live x:listings){if(Provider.unnamedLive(x.title))continue;rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו")),()->{
                 if(x.locked())input(t("Enter access code","קוד גישה"),"",true,code->{if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}playLive(x,code);});else playLive(x,"");
-            }));}if(rows.isEmpty()){
+            }));}Diagnostics.list(v,replay,listings.size(),rows.size(),true);if(rows.isEmpty()){
                 rows.add(row("none",t("No named broadcasts available","אין שידורים מזוהים"),t("Refresh list","רענן רשימה"),s.refresh));
                 rows.add(otherLiveFormat(v));
             }return rows;
@@ -429,6 +432,7 @@ public final class HomeActivity extends Activity {
         String language=store.app.getLanguageSetting();s.rows.add(row("language",t("Interface language","שפת ממשק"),language.equals("H")?"עברית":language.equals("E")?"English":t("Automatic","אוטומטי"),()->uiLanguage(s)));
         s.rows.add(row("align",t("Right-align list text","ישר טקסט לימין"),Boolean.TRUE.equals(store.app.RightJustify())?t("On","פעיל"):t("Off","כבוי"),()->{store.app.setRightJustify(!Boolean.TRUE.equals(store.app.RightJustify()));settingsRows(s);render();}));
         s.rows.add(row("route",t("Media route","נתיב נגן"),nativeMediaRoute()?t("Native provider resolver","נתיב מקומי"):t("Compatibility route","נתיב תואם"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("nativeArchiveRoute",!nativeMediaRoute()).apply();settingsRows(s);render();}));
+        s.rows.add(row("diagnostics",t("Export diagnostics","יצוא דוח אבחון"),t("Native audio/video report","דוח שמע ווידאו מקומי"),this::exportDiagnostics));
         s.rows.add(row("playerguide",t("Player controls","מקשי הנגן"),"",()->PlayerGuide.show(this,he)));
         s.rows.add(row("catalog",t("Catalog update","עדכון המאגר"),availableUpdate==null?t("Check for update","בדוק עדכון"):t("Update available","עדכון זמין"),()->checkCatalog(s)));
         if(curr()==s)render();
