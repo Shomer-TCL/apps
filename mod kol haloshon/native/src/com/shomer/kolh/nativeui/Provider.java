@@ -80,19 +80,21 @@ final class Provider {
     // Fixed operation set, no external URL/address entry point.
     static final Set<String> METHODS=new HashSet<>(Arrays.asList("GetFolderChildrenList","GetFolderChildrenListByPath","GetFilesForPath","GetFolderRowFromPath","SearchTopic","SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParasha","SearchParashaShort","SearchMoadim","SearchMoadimShort","SearchHH","GetLiveVideoListWithAccessCode2","GetNewLiveAudioList2","GetLiveAudioList2"));
     interface Transport { Response call(String method,Map<String,String> args)throws Exception; }
-    private final Transport transport;
-    Provider(){this(null);}
-    Provider(Transport transport){this.transport=transport;}
+    interface Resolver { String resolve(String route)throws Exception; }
+    private final Transport transport;private final Resolver resolver;
+    Provider(){this(null,Provider::textGet);}
+    Provider(Transport transport){this(transport,Provider::textGet);}
+    Provider(Transport transport,Resolver resolver){this.transport=transport;this.resolver=resolver;}
     Response soap(String method,Map<String,String> args)throws Exception{
         if(transport!=null){if(!METHODS.contains(method))throw new IOException("unsupported operation");return transport.call(method,args);}
         if(!METHODS.contains(method))throw new IOException("unsupported operation");
         byte[] bytes=wireBody(method,args);
-        String route=SOAP;
+        String route="https://api.kolhalashon.com"+SOAP_PATH;
         for(int redirects=0;redirects<2;redirects++){
         HttpURLConnection c=connection(route);
         if(method.startsWith("GetLive")||method.equals("GetNewLiveAudioList2"))c.setReadTimeout(45000);
         try{
-            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml");
+            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml; charset=utf-8"); // ASP.NET otherwise misdecodes raw Hebrew UTF-8 despite returning HTTP 200.
             c.setRequestProperty("SOAPAction",NAMESPACE+method);c.setRequestProperty("User-Agent","kSOAP/2.0");c.setRequestProperty("Connection","close");c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}
             int status=c.getResponseCode();
@@ -171,7 +173,7 @@ final class Provider {
         for(Record rec:r.rows)if(rec.has("TreeID")&&rec.has("Path")){FolderData d=folder(rec,desc);synchronized(pathCache){pathCache.put(path,d);}return d;}
         throw new IOException("folder no longer available");
     }
-    static class Hit {String title,path,description,rabbi;FileData file;}
+    static class Hit {String title,path,description,rabbi;FileData file;FolderData savedFolder;}
     List<Hit> search(String type,String text,String languages,boolean shortFiles,boolean exact,boolean include,boolean he)throws Exception{
         String method;
         switch(type){case "TOPIC":method="SearchTopic";break;case "RABBI":method="SearchRabbi";break;case "DAFYOMI":method="SearchDafYomi";break;case "PARASHA":method="SearchParasha";break;case "MOADIM":method="SearchMoadim";break;case "HH":method="SearchHH";break;default:throw new IOException("unknown search");}
@@ -185,13 +187,18 @@ final class Provider {
         for(Record r:res.rows)if(r.type.equalsIgnoreCase("SearchTopic")||r.type.equalsIgnoreCase("SearchRabbi")||r.has("Folder")){
             Hit h=new Hit();h.file=files.get(r.get("FileName"));h.path=r.get("Folder");h.description=r.get("FolderDesc");
             h.rabbi=he?first(r.get("HebrewSearchName"),r.get("HebrewRavName"),r.get("EnglishSearchName"),r.get("EnglishRavName"),r.get("PromptName"),r.get("RavCode")):first(r.get("EnglishSearchName"),r.get("EnglishRavName"),r.get("HebrewSearchName"),r.get("HebrewRavName"),r.get("PromptName"),r.get("RavCode"));
-            h.title=h.file!=null?first(h.file.Title,h.rabbi):first(r.get("PromptName"),h.description,h.rabbi);
+            h.title=h.file!=null?first(h.file.Title,h.rabbi):searchTitle(r.get("PromptName"),h.description,h.rabbi);
             if(h.file!=null){h.file.PathDesc=h.description;h.rabbi=name(h.file,he);used.add(h.file.FileName);}
             if(h.file!=null||!h.path.isEmpty())hits.add(h);
         }
         // Dataset variants may return direct FileInfo rows; don't drop them.
         for(FileData f:files.values())if(!used.contains(f.FileName)){Hit h=new Hit();h.file=f;h.title=f.Title;h.rabbi=name(f,he);h.description=f.PathDesc;hits.add(h);}
         return hits;
+    }
+    static String searchTitle(String prompt,String description,String name){
+        if(prompt!=null&&!prompt.matches("[0-9]+")&&!prompt.isEmpty())return prompt;
+        if(description!=null&&!description.isEmpty()){String[] parts=description.split(",");String leaf=parts[parts.length-1].trim();if(!leaf.isEmpty()&&!leaf.matches("[0-9]+"))return leaf;}
+        return first(name,description,prompt);
     }
     static class Live {String id,title;private String code;boolean video,replay,legacyAudio;
         boolean locked(){return code!=null&&!code.isEmpty()&&!code.equals("@@@@@@");}
@@ -216,16 +223,39 @@ final class Provider {
         return "";
     }
     private static String textGet(String route)throws Exception{
-        HttpURLConnection c=connection(route);
-        try{if(c.getResponseCode()!=200)throw new IOException("media resolver unavailable");
-            try(InputStream in=bounded(c.getInputStream(),16384);ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] buf=new byte[1024];for(int n;(n=in.read(buf))!=-1;)b.write(buf,0,n);return b.toString("UTF-8").trim();}
-        }finally{c.disconnect();}
+        for(int attempt=0;attempt<2;attempt++){
+            HttpURLConnection c=connection(route);
+            try{
+                c.setRequestProperty("Accept","text/plain, text/html;q=0.5");
+                int status=c.getResponseCode();
+                if(status>=300&&status<400&&attempt==0){
+                    String location=c.getHeaderField("Location");
+                    if(location!=null){URL old=new URL(route),next=new URL(old,location);
+                        if("https".equals(next.getProtocol())&&old.getHost().equalsIgnoreCase(next.getHost())&&old.getPath().equals(next.getPath())&&Objects.equals(old.getQuery(),next.getQuery())){route=next.toString();continue;}
+                        // A resolver may legitimately return an authorized provider media redirect.
+                        if(trusted(next.toString())&&!old.getPath().equals(next.getPath()))return next.toString();
+                    }
+                }
+                if(status!=200)throw new IOException("Provider HTTP "+status);
+                String type=c.getContentType();
+                if(type==null||!type.toLowerCase(Locale.ROOT).startsWith("text/"))throw new IOException("media resolver returned a non-text response");
+                try(InputStream in=bounded(c.getInputStream(),16384);ByteArrayOutputStream b=new ByteArrayOutputStream()){
+                    byte[] buf=new byte[1024];for(int n;(n=in.read(buf))!=-1;)b.write(buf,0,n);
+                    return b.toString("UTF-8").trim();
+                }
+            }finally{c.disconnect();}
+        }
+        throw new IOException("media resolver unavailable");
     }
     String archiveUri(FileData d,boolean video,boolean preferNative,boolean download)throws Exception{
         if(d.IsLocalFile||d.IsLiveFile||d.FileName==null||d.FileName.isEmpty())throw new IOException("invalid archive record");
         String id=encode(d.FileName);String value;
-        if(preferNative)value=textGet(API+"iPhone/GetMediaURL.aspx?FileID="+id+"&FileType="+(video?"video":"audio"));
-        else value=API+"Downloads/DownloadByFileID.aspx?FileID="+id+(video?(download?"&FileType=video":"&FileType=hd"):"");
+        if(preferNative&&!download)value=resolveMedia(id,video);
+        else value=API+"Downloads/DownloadByFileID.aspx?FileID="+id+(video?(!download&&d.HD?"&FileType=hd":"&FileType=video"):"");
+        if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
+    }
+    private String resolveMedia(String escapedId,boolean video)throws Exception{
+        String value=resolver.resolve("https://api.kolhalashon.com/iPhone/GetMediaURL.aspx?FileID="+escapedId+"&FileType="+(video?"video":"audio"));
         if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
     }
     // Uses only the direct provider routes already present in the authorized APK. A protected
@@ -234,6 +264,9 @@ final class Provider {
     String liveUri(Live x,String accessCode,boolean hls)throws Exception{
         if(!x.accepts(accessCode))throw new IOException("invalid access code");
         String id=x.id;if(id.length()<4||unnamedLive(x.title))throw new IOException("No named live broadcast");
+        // Current service now returns archive FileIDs (numeric), not old filenames.
+        // Apply code admission above before any resolver network request.
+        if(x.replay&&id.matches("[0-9]+")&&!x.legacyAudio)return resolveMedia(encode(id),x.video);
         if(x.legacyAudio){
             // The original legacy audio client constructed the WAV name for this older service.
             if(id.length()<20)throw new IOException("Invalid legacy audio record");

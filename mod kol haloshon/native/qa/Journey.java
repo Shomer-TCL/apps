@@ -45,7 +45,7 @@ public final class Journey extends Instrumentation {
   choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);expectText(home,"Browse archive");
   choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Live shiurim");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
@@ -73,6 +73,7 @@ public final class Journey extends Instrumentation {
   check(encoded.indexOf("TopicName")<encoded.indexOf("IncludeFiles")&&encoded.indexOf("ExactMatch")<encoded.indexOf("UseHebrew")&&encoded.indexOf("UseHebrew")<encoded.indexOf("SearchLanguage"),"legacy SOAP encoded exact field order");
   // Export only fixed, harmless synthetic metadata query bytes for the host diagnostic.
   String[][] operations={{"GetFolderChildrenList","GetFolderChildrenList","ParentID","0","OnlyVideo","0"},{"FolderID","GetFolderChildrenList","ParentID","123456789","OnlyVideo","0"},{"FolderPath","GetFolderChildrenListByPath","ParentPath","__SHOMER_QA_PATH__","OnlyVideo","0"},{"SearchParasha","SearchParasha","UseHebrew","0","SearchLanguage","ALL"},
+    {"SearchTopic-Hebrew","SearchTopic","TopicName","אמונה","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},{"SearchRabbi-Hebrew","SearchRabbi","RavName","אשר אריאלי","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},
     {"GetLiveVideoListWithAccessCode2-archive","GetLiveVideoListWithAccessCode2","Hozrim","1","English","1"},{"GetLiveVideoListWithAccessCode2-now","GetLiveVideoListWithAccessCode2","Hozrim","0","English","1"},
     {"GetNewLiveAudioList2-archive","GetNewLiveAudioList2","Hozrim","1","English","1"},{"GetNewLiveAudioList2-now","GetNewLiveAudioList2","Hozrim","0","English","1"},{"GetLiveAudioList2-now","GetLiveAudioList2","Hozrim","0","English","1"}};
   for(String[] operation:operations){
@@ -90,6 +91,20 @@ public final class Journey extends Instrumentation {
   check(moadim.size()>10,"actual bundled Moadim catalog fallback");
   List<?> moved=(List<?>)list.invoke(catalog,0,"Hebrew|HTnc|ParashatHashavuaDir","",false,false);
   check(moved.size()==parasha.size(),"source-supported moved category fallback");
+  Method search=catalog.getClass().getDeclaredMethod("searchFolders",String.class,String.class,boolean.class,boolean.class,boolean.class);search.setAccessible(true);
+  List<?> topic=(List<?>)search.invoke(catalog,"אמונה","ALL",false,false,false),rabbi=(List<?>)search.invoke(catalog,"אשר אריאלי","ALL",false,false,false);
+  check(!topic.isEmpty()&&!rabbi.isEmpty(),"bundled catalog actual Hebrew topic and rabbi fallback");
+  check(((List<?>)search.invoke(catalog,"zz-no-such-qa-name","ALL",false,false,false)).isEmpty(),"saved catalog returns no invented hits");
+ }
+ void pressDialogButton(String label){
+  for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
+    android.view.accessibility.AccessibilityNodeInfo root=window.getRoot();if(root==null)continue;
+    for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
+      if(node.isClickable()&&label.contentEquals(node.getText())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){sleep(400);return;}
+    }
+  }
+  throw new AssertionError("dialog button missing: "+label);
+
  }
  // Test-only reflection injects a synthetic transport into the actual production Activity.
  // No endpoint override, fixture switch, or test component is packaged in the released APK.

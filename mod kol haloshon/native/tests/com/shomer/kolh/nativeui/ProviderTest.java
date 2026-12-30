@@ -26,6 +26,17 @@ public final class ProviderTest {
   expect(Provider.folderName(folders.get(0),true).equals("בדיקה"),"Hebrew folder");expect(ops.get(1).equals("GetFolderChildrenListByPath"),"fallback operation");
   List<FileData> files=p.files("qa/path","folder");expect(files.size()==1,"files");FileData f=files.get(0);expect(f.Audio&&f.Video&&f.HD,"availability");expect(f.FileLength==90&&f.FileLengthVideo==85&&f.FileSizeVideo==2048,"metadata");
   expect(p.archiveUri(f,true,false,true).endsWith("&FileType=video"),"legacy video download");expect(p.archiveUri(f,true,false,false).endsWith("&FileType=hd"),"legacy video play");expect(!p.archiveUri(f,false,false,false).contains("FileType"),"legacy audio");
+  f.HD=false;expect(p.archiveUri(f,true,false,false).endsWith("&FileType=video"),"standard video is not forced HD");f.HD=true;
+  expect(Provider.searchTitle("000986","English, folder, Shemos","Shemos").equals("Shemos"),"actual numeric prompt not shown as title");
+  List<String> resolved=new ArrayList<>();
+  Provider nativeProvider=new Provider((m,a)->parse("<Result><string>Open;43004097;@@@@@@</string><string>Locked;43004098;1234</string></Result>"),route->{resolved.add(route);return "https://www.kolhashiurim.com/qa.mp4";});
+  FileData idFile=new FileData();idFile.FileName="42490838";
+  expect(nativeProvider.archiveUri(idFile,true,true,false).endsWith("qa.mp4")&&resolved.get(0).contains("FileID=42490838&FileType=video"),"archive native numeric ID resolver");
+  expect(nativeProvider.archiveUri(idFile,false,true,true).contains("DownloadByFileID"),"download remains original download route");
+  List<Provider.Live> numeric=nativeProvider.live(true,true,false);
+  expect(nativeProvider.liveUri(numeric.get(0),"").endsWith("qa.mp4")&&resolved.get(1).contains("FileID=43004097&FileType=video"),"actual modern replay numeric ID resolves provider media");
+  boolean replayRejected=false;try{nativeProvider.liveUri(numeric.get(1),"wrong");}catch(IOException e){replayRejected=true;}
+  expect(replayRejected&&resolved.size()==2,"locked numeric replay never resolves before access admission");
   String[] types={"TOPIC","RABBI","DAFYOMI","PARASHA","MOADIM","HH"},methods={"SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParashaShort","SearchMoadimShort","SearchHH"};
   for(int i=0;i<types.length;i++){
    List<Provider.Hit> hits=p.search(types[i],"sample","Hebrew|English|Idish|Franch|Spanish|OtherLang",true,true,true,false);

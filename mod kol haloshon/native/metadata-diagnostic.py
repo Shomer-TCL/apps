@@ -10,13 +10,13 @@ class NoRedirect(u.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw):return None
 opener=u.build_opener(NoRedirect)
 directory=Path(sys.argv[1]);ns="http://kol.kolhl.com/"
-route="http://api.kolhalashon.com/WebSrv/iPhoneServices.asmx"
-headers={"Content-Type":"text/xml","SOAPAction":"","User-Agent":"kSOAP/2.0","Connection":"close"}
+route="https://api.kolhalashon.com/WebSrv/iPhoneServices.asmx"
+headers={"Content-Type":"text/xml; charset=utf-8","SOAPAction":"","User-Agent":"kSOAP/2.0","Connection":"close"}
 def template(name):return (directory/("wire-"+name+".xml")).read_bytes()
-def query(method,label,body,timeout=15):
+def query(method,label,body,timeout=25,charset=True):
     result={"operation":method,"probe":label};root=None
     try:
-        with opener.open(u.Request(route,data=body,headers=dict(headers,SOAPAction=ns+method)),timeout=timeout) as response:
+        with opener.open(u.Request(route,data=body,headers=dict(headers,SOAPAction=ns+method,**{"Content-Type":"text/xml; charset=utf-8" if charset else "text/xml"})),timeout=timeout) as response:
             result["status"]=response.status;result["content_type"]=response.headers.get("Content-Type","").split(";")[0]
             if "xml" in result["content_type"].lower():
                 data=response.read(8*1024*1024+1)
@@ -32,6 +32,8 @@ def query(method,label,body,timeout=15):
                             if not title or re.fullmatch(r"[0-9]{1,2}:[0-9]{2}\s*[-–—]?\s*",title):unnamed+=1
                             else:named+=1
                     result["tag_counts"]=counts
+                    if method.startswith("Search"):
+                        result["usable_search_rows"]=sum(1 for n in root.iter() if n.tag.split("}")[-1] in ("SearchTopic","SearchRabbi","FilePaths") and any(c.tag.split("}")[-1] in ("Folder","FileName") and (c.text or "").strip() for c in n))
                     if method.startswith("GetLive") or method=="GetNewLiveAudioList2":result.update(named=named,unnamed=unnamed)
     except urllib.error.HTTPError as e:
         result.update(status=e.code,content_type=e.headers.get("Content-Type","").split(";")[0],challenge=e.headers.get("cf-mitigated")=="challenge");e.close()
@@ -71,7 +73,7 @@ def graph():
 def live(method,mode):
     query(method,mode,template(method+"-"+mode),timeout=45)
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-    tasks=[pool.submit(graph),pool.submit(query,"SearchParasha","direct-search",template("SearchParasha")),pool.submit(live,"GetLiveVideoListWithAccessCode2","archive"),pool.submit(live,"GetLiveVideoListWithAccessCode2","now"),pool.submit(live,"GetNewLiveAudioList2","archive"),pool.submit(live,"GetNewLiveAudioList2","now"),pool.submit(live,"GetLiveAudioList2","now")]
+    tasks=[pool.submit(graph),pool.submit(query,"SearchParasha","direct-search",template("SearchParasha")),pool.submit(query,"SearchTopic","owner-hebrew-topic",template("SearchTopic-Hebrew")),pool.submit(query,"SearchRabbi","owner-hebrew-rabbi",template("SearchRabbi-Hebrew")),pool.submit(live,"GetLiveVideoListWithAccessCode2","archive"),pool.submit(live,"GetLiveVideoListWithAccessCode2","now"),pool.submit(live,"GetNewLiveAudioList2","archive"),pool.submit(live,"GetNewLiveAudioList2","now"),pool.submit(live,"GetLiveAudioList2","now")]
     for t in tasks:
         try:t.result()
         except Exception as e:print(json.dumps({"diagnostic_error":type(e).__name__}),flush=True)

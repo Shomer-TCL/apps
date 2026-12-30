@@ -224,16 +224,26 @@ public final class HomeActivity extends Activity {
     }
     private void searchForm(String type,String title){Screen s=new Screen("form",title);s.leftLabel=t("Search","חפש");s.left=()->executeSearchForm(type,title);formRows(s,type,title);push(s);}
     private void formRows(Screen s,String type,String title){s.rows=new ArrayList<>();
-        s.rows.add(row("query",t("Search text","מילות חיפוש"),query.isEmpty()?t("Press OK to type • default ברכה","לחץ אישור להקלדה • ברירת מחדל ברכה"):query,()->input(title,query,false,v->{query=v;formRows(s,type,title);render();})));
+        s.rows.add(row("query",t("Search text","מילות חיפוש"),query.isEmpty()?t("Press OK to type","לחץ אישור להקלדה"):query,()->input(title,query,false,v->{query=v;formRows(s,type,title);render();})));
         s.rows.add(row("exact",(exact?"✓  ":"○  ")+t("Exact search","חיפוש מדויק"),"",()->{exact=!exact;formRows(s,type,title);render();}));
         if(type.equals("TOPIC"))s.rows.add(row("include",(include?"✓  ":"○  ")+t("Include individual files","חפש גם בשמות קבצים"),"",()->{include=!include;formRows(s,type,title);render();}));
         s.rows.add(row("go",t("Search","חפש"),"",()->executeSearchForm(type,title)));
     }
-    private void executeSearchForm(String type,String title){search(type,title,query.trim().isEmpty()?"ברכה":query.trim(),exact,include);}
+    private void executeSearchForm(String type,String title){if(query.trim().isEmpty()){notice(t("Enter search text","הקלד מילות חיפוש"));return;}search(type,title,query.trim(),exact,include);}
     private void search(String type,String title,String text,boolean match,boolean includeFiles){
         if(languageParam().isEmpty()){notice(t("Select at least one language","בחר לפחות שפה אחת"));return;}
         final String langs=languageParam();final boolean shortOnly=shortFiles,lang=he;Screen s=new Screen("results",title);s.subtitle=text;s.filter=true;
-        final List<Provider.Hit>[] cache=new List[]{null};s.filterAction=()->{boolean video=videoOnly;load(s,()->{if(cache[0]==null)cache[0]=provider.search(type,text,langs,shortOnly,match,includeFiles,lang);return resultGroups(cache[0],video);});};s.refresh=()->{cache[0]=null;s.filterAction.run();};push(s);s.refresh.run();
+        final List<Provider.Hit>[] cache=new List[]{null};s.filterAction=()->{boolean video=videoOnly;load(s,()->{
+            Exception failure=null;
+            try{if(cache[0]==null)cache[0]=provider.search(type,text,langs,shortOnly,match,includeFiles,lang);}catch(Exception e){failure=e;}
+            if(cache[0]!=null&&!cache[0].isEmpty())return resultGroups(cache[0],video);
+            if((type.equals("TOPIC")||type.equals("RABBI"))&&!shortOnly){
+                List<Provider.Hit> local=catalog.searchFolders(text,langs,match,lang,video);
+                if(!local.isEmpty()){List<Row> rows=new ArrayList<>();rows.add(row("saved-search",t("Saved folder matches","תוצאות תיקיות שמורות"),failure==null?t("Online search returned no results • Retry","חיפוש מקוון ללא תוצאות • נסה שוב"):t("Online search unavailable • Retry","חיפוש מקוון אינו זמין • נסה שוב"),s.refresh));rows.addAll(resultGroups(local,video));return rows;}
+            }
+            if(failure!=null)throw failure;
+            return Collections.emptyList();
+        });};s.refresh=()->{cache[0]=null;s.filterAction.run();};push(s);s.refresh.run();
     }
     private List<Row> resultGroups(List<Provider.Hit> hits,boolean video){
         Map<String,List<Provider.Hit>> groups=new TreeMap<>();
@@ -245,6 +255,7 @@ public final class HomeActivity extends Activity {
     }
     private Row hitRow(Provider.Hit h){
         if(h.file!=null){Row r=fileRow(h.file);return r;}
+        if(h.savedFolder!=null){FolderData f=h.savedFolder;Row r=row("saved-hit:"+f.Path,h.title,h.description,()->openFolder(f,2));r.bookmark=()->saveBookmark(f.Path,new BookmarkItem(f,null));return r;}
         Row r=row("hit:"+h.path,Provider.first(h.title,h.description,h.rabbi),Provider.first(h.description,t("Folder","תיקייה")),()->resolveFolder(h,false));
         r.bookmark=()->resolveFolder(h,true);return r;
     }
@@ -253,9 +264,9 @@ public final class HomeActivity extends Activity {
     }
     interface Result<T>{void accept(T value);}
     private <T>void busy(Screen source,Callable<T> job,Result<T> result){
-        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));io.execute(()->{try{T value=job.call();main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)notice(t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
+        if(source.busy)return;source.busy=true;int g=source.generation;notice(t("Loading…","טוען…"));io.execute(()->{try{T value=job.call();main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)result.accept(value);});}catch(Exception e){main.post(()->{source.busy=false;if(alive(source,g)&&curr()==source)notice(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Try again","נסה שוב"):t("Could not complete. Try again.","לא ניתן להשלים. נסה שוב."));});}});
     }
-    private boolean liveVideo=true,liveReplay=false,legacyAudio=false;
+    private boolean liveVideo=false,liveReplay=false,legacyAudio=false;
     private void liveMenu(){Screen s=new Screen("live",t("Live shiurim","שיעורים חיים"));liveMenuRows(s);push(s);}
     private void liveMenuRows(Screen s){s.rows=new ArrayList<>();
         s.rows.add(row("format",t("Format","סוג"),liveVideo?t("Video","וידאו"):t("Audio","אודיו"),()->{liveVideo=!liveVideo;liveMenuRows(s);render();}));
@@ -266,11 +277,20 @@ public final class HomeActivity extends Activity {
     }
     private void liveList(){
         boolean v=liveVideo,replay=liveReplay,lang=he,oldAudio=legacyAudio;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
-            List<Row> rows=new ArrayList<>();for(Provider.Live x:provider.live(v,replay,lang,oldAudio)){if(Provider.unnamedLive(x.title))continue;rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו")),()->{
+            List<Row> rows=new ArrayList<>();List<Provider.Live> listings;
+            try{listings=provider.live(v,replay,lang,oldAudio);}catch(Exception e){
+                rows.add(row("live-error",t("Could not load broadcasts","לא ניתן לטעון שידורים"),e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Provider unavailable • Retry","השרת אינו זמין • נסה שוב"),s.refresh));
+                rows.add(otherLiveFormat(v));return rows;
+            }
+            for(Provider.Live x:listings){if(Provider.unnamedLive(x.title))continue;rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו")),()->{
                 if(x.locked())input(t("Enter access code","קוד גישה"),"",true,code->{if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}playLive(x,code);});else playLive(x,"");
-            }));}if(rows.isEmpty())rows.add(row("none",t("No named broadcasts available","אין שידורים מזוהים"),t("Refresh list","רענן רשימה"),s.refresh));return rows;
+            }));}if(rows.isEmpty()){
+                rows.add(row("none",t("No named broadcasts available","אין שידורים מזוהים"),t("Refresh list","רענן רשימה"),s.refresh));
+                rows.add(otherLiveFormat(v));
+            }return rows;
         });push(s);s.refresh.run();
     }
+    private Row otherLiveFormat(boolean video){return row("other-format",video?t("Browse audio instead","עבור לאודיו"):t("Browse video instead","עבור לווידאו"),"",()->{liveVideo=!video;legacyAudio=false;pop();liveMenuRows(curr());liveList();});}
     private void bookmarks(String group){
         Screen s=new Screen("bookmarks",group==null?t("Bookmarks","סימניות"):group);s.filter=true;s.refresh=()->bookmarkRows(s,group);bookmarkRows(s,group);push(s);
     }
@@ -316,7 +336,7 @@ public final class HomeActivity extends Activity {
     }return rows;});}
     private void download(FileData f,boolean video){Screen s=curr();requireStorage(()->{
         if(s.busy)return;s.busy=true;int generation=s.generation;
-        io.execute(()->{try{downloads.queue(f,video,provider.archiveUri(f,video,store.app.UseLocalMediaPlayer(),true),Provider.name(f,he));main.post(()->{s.busy=false;if(!closed)notice(t("Download queued","ההורדה בתור"));});}
+        io.execute(()->{try{downloads.queue(f,video,provider.archiveUri(f,video,false,true),Provider.name(f,he));main.post(()->{s.busy=false;if(!closed)notice(t("Download queued","ההורדה בתור"));});}
             catch(Downloads.Duplicate e){main.post(()->{s.busy=false;if(!closed)notice(t("Already downloaded or queued","הקובץ כבר הורד או בתור"));});}
             catch(Downloads.Fallback fallback){main.post(()->{s.busy=false;if(alive(s,generation)&&curr()==s)confirm(t("Download here instead?","להוריד כאן במקום?"),t("System download queue is unavailable","תור ההורדות אינו זמין"),()->directDownload(fallback.target));});}
             catch(Exception e){main.post(()->{s.busy=false;if(!closed)notice(t("Download failed","ההורדה נכשלה"));});}});
@@ -329,7 +349,8 @@ public final class HomeActivity extends Activity {
             main.post(()->{if(!closed){d.dismiss();notice(t("Download completed","ההורדה הושלמה"));}});}
             catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(cancelled.get()?t("Cancelled","בוטל"):t("Download failed","ההורדה נכשלה"));}});}});
     }
-    private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,store.app.UseLocalMediaPlayer(),false),uri->launch(uri,f.FileName,title,name,video,false,false));}
+    private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,nativeMediaRoute(),false),uri->launch(uri,f.FileName,title,name,video,false,false));}
+    private boolean nativeMediaRoute(){return getSharedPreferences("ShomerNative",0).getBoolean("nativeArchiveRoute",true);}
     private boolean liveHls(){return getSharedPreferences("ShomerNative",0).getBoolean("liveHls",true);}
     private void playLive(Provider.Live x,String code){Screen s=curr();boolean hls=liveHls();busy(s,()->provider.liveUri(x,code,hls),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false));}
     private void playLocal(File f,boolean video){try{if(!LegacyStore.localFile(f))throw new IOException();String n=f.getName(),title=n.lastIndexOf('.')>0?n.substring(0,n.lastIndexOf('.')):n;launch(f.getAbsolutePath(),n,title,f.getParentFile().getName(),video,false,true);}catch(Exception e){notice(t("File not available","הקובץ אינו זמין"));}}
@@ -345,7 +366,7 @@ public final class HomeActivity extends Activity {
         s.rows.add(row("theme",t("Theme","ערכת נושא"),theme==1?t("Shomer Light","שומר בהיר"):theme==2?t("Shomer Dark","שומר כהה"):t("Follow system","לפי המערכת"),()->theme(s)));
         String language=store.app.getLanguageSetting();s.rows.add(row("language",t("Interface language","שפת ממשק"),language.equals("H")?"עברית":language.equals("E")?"English":t("Automatic","אוטומטי"),()->uiLanguage(s)));
         s.rows.add(row("align",t("Right-align list text","ישר טקסט לימין"),Boolean.TRUE.equals(store.app.RightJustify())?t("On","פעיל"):t("Off","כבוי"),()->{store.app.setRightJustify(!Boolean.TRUE.equals(store.app.RightJustify()));settingsRows(s);render();}));
-        s.rows.add(row("route",t("Media route","נתיב נגן"),store.app.UseLocalMediaPlayer()?t("Native provider resolver","נתיב מקומי"):t("Compatibility route","נתיב תואם"),()->{store.app.setLocalMediaPlayer(!store.app.UseLocalMediaPlayer());settingsRows(s);render();}));
+        s.rows.add(row("route",t("Media route","נתיב נגן"),nativeMediaRoute()?t("Native provider resolver","נתיב מקומי"):t("Compatibility route","נתיב תואם"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("nativeArchiveRoute",!nativeMediaRoute()).apply();settingsRows(s);render();}));
         s.rows.add(row("catalog",t("Catalog update","עדכון המאגר"),availableUpdate==null?t("Check for update","בדוק עדכון"):t("Update available","עדכון זמין"),()->checkCatalog(s)));
         if(curr()==s)render();
     }

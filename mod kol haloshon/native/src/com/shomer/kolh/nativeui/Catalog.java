@@ -69,6 +69,29 @@ final class Catalog {
    return out;
   }
  }
+ // Metadata-only secondary search when the service fails or returns no rows. Never
+ // pretend these folder matches are individual files or claims about duration.
+ synchronized List<Provider.Hit> searchFolders(String text,String languages,boolean exact,boolean he,boolean video)throws Exception{
+  installIfMissing();String term=text.trim();if(term.isEmpty())return Collections.emptyList();
+  List<Provider.Hit> hits=new ArrayList<>();
+  try(SQLiteDatabase db=SQLiteDatabase.openDatabase(destination.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
+   // instr uses literal text, so user-entered % and _ are not wildcard expressions.
+   String condition=exact?"(ZPROMPTDESC = ? COLLATE NOCASE OR ZPROMPTDESCENGLISH = ? COLLATE NOCASE)":"(instr(lower(ZPROMPTDESC),lower(?))>0 OR instr(lower(ZPROMPTDESCENGLISH),lower(?))>0)";
+   try(Cursor c=db.rawQuery("SELECT ZTREEID,ZPARENTID,ZPATH,ZPROMPT,ZPROMPTDESC,ZPROMPTDESCENGLISH,ZTREEEDGE,ZVIDEO,ZAUDIO,ZNUMBEROFLEAVES,ZNUMBEROFLEAVESVIDEO,ZORDER,ZISLINK FROM ZFOLDERTREE WHERE "+condition+(video?" AND ZVIDEO=1":"")+" ORDER BY ZPATH,ZTREEID",new String[]{term,term})){
+    Set<String> seen=new HashSet<>(),allowed=new HashSet<>(Arrays.asList(languages.split("\\|")));Map<Integer,String> parentLabels=new HashMap<>();
+    while(hits.size()<200&&c.moveToNext()){
+     FolderData f=new FolderData();f.TreeID=c.getInt(0);f.ParentID=c.getInt(1);f.Path=c.getString(2);f.Prompt=c.getString(3);f.PromptDesc=c.getString(4);f.PromptDescEnglish=c.getString(5);
+     if(f.Path==null||f.Path.isEmpty()||!seen.add(f.Path))continue;
+     String lang=f.Path.split("\\|",2)[0];if(!languages.equals("ALL")&&!allowed.contains(lang))continue;
+     f.TreeEdge=c.getInt(6)!=0;f.Video=c.getInt(7)!=0;f.Audio=c.getInt(8)!=0;f.NumberOfLeaves=c.getInt(9);f.NumberOfLeavesVideo=c.getInt(10);f.Order=c.getInt(11);f.IsLink=c.getInt(12)!=0;
+     String title=Provider.folderName(f,he),parent=parentLabels.get(f.ParentID);
+     if(parent==null){try(Cursor pc=db.rawQuery("SELECT ZPROMPTDESC,ZPROMPTDESCENGLISH FROM ZFOLDERTREE WHERE ZTREEID=? LIMIT 1",new String[]{String.valueOf(f.ParentID)})){parent=pc.moveToFirst()?(he?Provider.first(pc.getString(0),pc.getString(1)):Provider.first(pc.getString(1),pc.getString(0))):"";}parentLabels.put(f.ParentID,parent);}
+     f.PathDesc=Provider.appendPath(parent,title);Provider.Hit h=new Provider.Hit();h.savedFolder=f;h.path=f.Path;h.title=title;h.rabbi=h.title;h.description=Provider.appendPath(lang,parent);hits.add(h);
+    }
+   }
+  }
+  return hits;
+ }
  interface Progress {boolean canceled();void written(long b);}
  synchronized void update(Update update, Progress progress)throws Exception{
   File tmp=File.createTempFile("catalog-download-", ".sqlite",destination.getParentFile());
