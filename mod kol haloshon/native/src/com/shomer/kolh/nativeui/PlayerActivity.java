@@ -26,7 +26,7 @@ public final class PlayerActivity extends Activity {
     private final Runnable update=new Runnable(){public void run(){if(closed||!started)return;renderState();main.postDelayed(this,300);}};
     private String t(String en,String heb){return he?heb:en;}
     @Override public void onCreate(Bundle b){
-        setTheme(Look.activityTheme(this));super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        setTheme(Look.activityTheme(this));super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         he=Boolean.TRUE.equals(new LegacyStore(this).app.UseHebrew());Intent i=getIntent();
         if(i.getBooleanExtra("return",false)){expected=PlaybackService.snapshot.spec;if(expected==null){finish();return;}}
         else try{expected=PlaybackService.Spec.get(i);Intent svc=new Intent(this,PlaybackService.class).putExtras(i.getExtras());
@@ -85,7 +85,7 @@ public final class PlayerActivity extends Activity {
         bar.addView(look.soft(t("Options","אפשרויות"),this::options),new LinearLayout.LayoutParams(0,look.dp(27),1));
         softCenter=look.soft(t("OK","אישור"),()->act("toggle",0));bar.addView(softCenter,new LinearLayout.LayoutParams(0,look.dp(27),1));
         bar.addView(look.soft(t("Back","חזור"),this::backPlayer),new LinearLayout.LayoutParams(0,look.dp(27),1));root.addView(bar);
-        root.setContentDescription(t("Player. OK play or pause. Left right seek. Options and Back.","נגן. אישור לנגינה והשהיה. שמאל ימין לדילוג. אפשרויות וחזרה."));setContentView(root);root.requestFocus();applyLayout();renderState();
+        root.setContentDescription(t("Player. OK play or pause. Left right seek. Options and Back.","נגן. אישור לנגינה והשהיה. שמאל ימין לדילוג. אפשרויות וחזרה."));setContentView(root);TclMenuBar.afterContent(this);root.requestFocus();applyLayout();renderState();
     }
     // Keep the existing SurfaceView attached. Fullscreen and orientation change layout only;
     // never reconstruct the player hierarchy or release/restart the MediaPlayer.
@@ -112,7 +112,7 @@ public final class PlayerActivity extends Activity {
         preview=(int)Math.max(0,Math.min((long)Math.max(0,ss.duration-1),(long)preview+direction*amount));
     }
     private void cancelPress(){main.removeCallbacks(holdTick);pressed=-1;holding=false;touchSession=0;preview=-1;}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)cancelPress();else if(look!=null&&expected!=null)applyLayout();}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus)cancelPress();else if(look!=null&&expected!=null){applyLayout();TclMenuBar.afterContent(this);}}
     private String clock(int ms){long v=Math.max(0,ms)/1000;return v>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",v/3600,v/60%60,v%60):String.format(Locale.ROOT,"%02d:%02d",v/60,v%60);}
     private void renderState(){
         if(expected==null||state==null)return;PlaybackService.Snapshot ss=PlaybackService.snapshot;

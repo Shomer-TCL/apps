@@ -24,5 +24,5 @@ final class Look {
  int dialogTheme(){return dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert;}
  void dialog(android.app.AlertDialog d){if(d.getWindow()!=null)d.getWindow().setBackgroundDrawable(shape(card,accent,8));for(int who:new int[]{android.content.DialogInterface.BUTTON_POSITIVE,android.content.DialogInterface.BUTTON_NEGATIVE,android.content.DialogInterface.BUTTON_NEUTRAL})if(d.getButton(who)!=null)d.getButton(who).setTextColor(accent);}
  static int activityTheme(Context c){return new Look(c).dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar;}
- void systemBars(android.app.Activity a){a.getWindow().setStatusBarColor(bar);a.getWindow().setNavigationBarColor(bar);a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|(!dark&&android.os.Build.VERSION.SDK_INT>=23?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:0));}
+ void systemBars(android.app.Activity a){a.getWindow().setStatusBarColor(bar);a.getWindow().setNavigationBarColor(Color.TRANSPARENT);a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|(!dark&&android.os.Build.VERSION.SDK_INT>=23?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:0));}
 }

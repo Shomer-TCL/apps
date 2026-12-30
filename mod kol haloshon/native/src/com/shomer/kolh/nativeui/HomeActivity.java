@@ -65,7 +65,7 @@ public final class HomeActivity extends Activity {
     private Row row(String id,String title,String sub,Runnable action){return new Row(id,title,sub,action);}
     private Screen curr(){return stack.peek();}
     @Override public void onCreate(Bundle state){
-        setTheme(Look.activityTheme(this));super.onCreate(state);requestWindowFeature(Window.FEATURE_NO_TITLE);
+        setTheme(Look.activityTheme(this));super.onCreate(state);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);
         store=new LegacyStore(this);downloads=new Downloads(this);catalog=new Catalog(this);
         store.app.getSettings();he=Boolean.TRUE.equals(store.app.UseHebrew());
         home();PlayerGuide.showFirst(this,he);io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
@@ -73,7 +73,7 @@ public final class HomeActivity extends Activity {
     @Override protected void onResume(){super.onResume();active=true;if(!downloadReceiverRegistered){IntentFilter events=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);events.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);registerReceiver(downloadEvents,events);downloadReceiverRegistered=true;}if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
     @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
     @Override protected void onDestroy(){closed=true;io.shutdownNow();mediaIo.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&look!=null)look.systemBars(this);}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&look!=null){look.systemBars(this);TclMenuBar.afterContent(this);}}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);remember();render();}
     private void remember(){Screen s=curr();if(s!=null&&list!=null&&!s.loading){int p=list.getSelectedItemPosition();if(p>=0&&p<s.rows.size()){s.selection=p;s.selectedId=s.rows.get(p).id;}}}
     private void push(Screen s){remember();stack.push(s);render();}
@@ -123,7 +123,7 @@ public final class HomeActivity extends Activity {
         bar.addView(look.soft(l,()->left(s)),new LinearLayout.LayoutParams(0,look.dp(32),1));
         bar.addView(look.soft(t("OK","בחר"),()->select(s,list.getSelectedItemPosition())),new LinearLayout.LayoutParams(0,look.dp(32),1));
         bar.addView(look.soft(r,()->right(s)),new LinearLayout.LayoutParams(0,look.dp(32),1));root.addView(bar);
-        setContentView(root);list.requestFocus();
+        setContentView(root);TclMenuBar.afterContent(this);list.requestFocus();
         int pos=Math.max(0,Math.min(s.selection,s.rows.size()-1));if(s.selectedId!=null)for(int i=0;i<s.rows.size();i++)if(s.selectedId.equals(s.rows.get(i).id)){pos=i;break;}
         if(!s.rows.isEmpty()){list.setSelection(pos);s.selection=pos;}
     }

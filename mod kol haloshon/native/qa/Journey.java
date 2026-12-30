@@ -38,7 +38,7 @@ public final class Journey extends Instrumentation {
  void journey()throws Exception{
   target.getSharedPreferences("KhlPrefsFile",0).edit().putString("language","E").commit();
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
-  awaitDialogTitle("Player controls");key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(300);if(currentDialogTitle("Player controls"))key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Player controls"),"first app opening player guide dismisses");check(target.getSharedPreferences("ShomerNative",0).getBoolean("playerGuide257",false),"one-time guide saved");
+  awaitDialogTitle("Player controls");key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(300);if(currentDialogTitle("Player controls"))key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Player controls"),"first app opening player guide dismisses");verifyVendorMenuBarGuard(home);check(target.getSharedPreferences("ShomerNative",0).getBoolean("playerGuide257",false),"one-time guide saved");
   injectProvider(home);
   checkCatalogFallback(home);checkWireBody();checkDownloadValidation();checkQueryCache();
   expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
@@ -68,7 +68,7 @@ public final class Journey extends Instrumentation {
   long until=SystemClock.uptimeMillis()+4000;while(server()!=null&&SystemClock.uptimeMillis()<until)sleep(100);check(server()==null,"terminal service can disappear while retry remains visible");
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(sessionId()!=audioSession&&snapshotPosition()>=beforeFailure-3000,"explicit retry restarts authorized media after service removal, preserving progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
-  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");verifyPlaybackTimeouts();awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
+  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");verifyVendorMenuBarGuard(player);verifyPlaybackTimeouts();awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
   key(KeyEvent.KEYCODE_DPAD_RIGHT);long seekDeadline=SystemClock.uptimeMillis()+5000;while(snapshotPosition()<20000&&SystemClock.uptimeMillis()<seekDeadline)sleep(180);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek at "+videoPos);
   Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides title");assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
   heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,900,false);key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");sameVideo(surface,media,session,videoPos,true);
@@ -203,6 +203,26 @@ public final class Journey extends Instrumentation {
   Object service=server();Field field=service.getClass().getDeclaredField("work");field.setAccessible(true);Handler h=(Handler)field.get(service);Method m=service.getClass().getDeclaredMethod("callState",int.class);m.setAccessible(true);
   java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> failed=new AtomicReference<>();h.post(()->{try{m.invoke(service,value);}catch(Throwable e){failed.set(e);}finally{done.countDown();}});
   check(done.await(5,java.util.concurrent.TimeUnit.SECONDS)&&failed.get()==null,"synthetic call state dispatched");
+ }
+ static final class FakeMenuBar extends View{FakeMenuBar(android.content.Context c){super(c);}}
+ void verifyVendorMenuBarGuard(Activity activity)throws Exception{
+  AtomicReference<View> injected=new AtomicReference<>(),ordinary=new AtomicReference<>();
+  runOnMainSync(()->{
+   android.view.ViewGroup decor=(android.view.ViewGroup)activity.getWindow().getDecorView();
+   View regular=new View(activity);regular.setId(0x01020062);ordinary.set(regular);
+   FakeMenuBar fake=new FakeMenuBar(activity);fake.setId(0x01020062);injected.set(fake);
+   android.widget.FrameLayout.LayoutParams params=new android.widget.FrameLayout.LayoutParams(240,30,android.view.Gravity.BOTTOM);
+   decor.addView(regular,new android.widget.FrameLayout.LayoutParams(1,1));
+   decor.addView(fake,params);decor.requestLayout();
+  });
+  sleep(600);
+  check(injected.get().getVisibility()==View.GONE&&ordinary.get().getVisibility()==View.VISIBLE,"layout guard hides only vendor-shaped menu bar, not ordinary controls");
+  runOnMainSync(()->{
+   android.view.ViewGroup decor=(android.view.ViewGroup)activity.getWindow().getDecorView();
+   decor.removeView(injected.get());decor.removeView(ordinary.get());
+  });
+  boolean isHome=activity==home;
+  check(textExists(activity,isHome?"Settings":"Options")&&textExists(activity,isHome?"Exit":"Back"),"native softkey labels retained after vendor guard");
  }
  void verifyPlaybackTimeouts()throws Exception{
   Class<?> svc=type("com.shomer.kolh.nativeui.PlaybackService");
