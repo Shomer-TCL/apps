@@ -169,7 +169,7 @@ for mode in seed journey resume; do
   fence
   "$ADB" shell am force-stop com.shomer.kolh
   "$ADB" shell am force-stop com.shomer.kolh.nativeqa
-  timeout 240s "$ADB" shell am instrument -w -e mode "$mode" com.shomer.kolh.nativeqa/com.shomer.kolh.nativeqa.Journey | tee "$base/$mode-result.txt"
+  timeout 240s "$ADB" shell am instrument -w -r -e mode "$mode" com.shomer.kolh.nativeqa/com.shomer.kolh.nativeqa.Journey | tee "$base/$mode-result.txt"
   grep -Eq 'PASS [0-9]+ native synthetic checks' "$base/$mode-result.txt"
   grep -F 'INSTRUMENTATION_CODE: -1' "$base/$mode-result.txt"
 done
