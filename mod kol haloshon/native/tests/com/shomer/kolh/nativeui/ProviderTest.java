@@ -96,9 +96,15 @@ public final class ProviderTest {
   Diagnostics.hosted("request","http://www.kolhashiurim.com:1935/live/~khl5555/Playlist.m3u8?token=private-token","GET",false,0,requestHeaders);
   Diagnostics.hosted("http-error","https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=secret-id","GET",true,403,Collections.singletonMap("Set-Cookie","secret-cookie"));
   Diagnostics.hosted("media-element","https://private-device.invalid/secret-path.mp4?token=secret-query","GET",false,0,null);
+  Diagnostics.hosted("request","https://stream-qa-01.kolhashiurim.com/live/secret-id/Playlist.m3u8?token=secret-query","GET",false,0,requestHeaders);
+  Diagnostics.hosted("resource-timing","https://edge.qa.kolhalashon.com/live/secret-id/part.ts","GET",false,200,null);
+  Diagnostics.hosted("request","https://stream-qa-01.kolhashiurim.com.private-test.invalid/live/secret-id/part.ts","GET",false,0,null);
   String report=Diagnostics.report(30);
   expect(report.contains("Native and hosted diagnostics")&&report.contains("Android API: 30")&&report.contains("HTTP=403"),"combined header and status");
   expect(report.contains("host=www.kolhashiurim.com port=1935 path_category=live-audio")&&report.contains("native=MediaPlayer 1/-1004"),"fixed route category and integer callback code");
+  expect(report.contains("host=stream-qa-01.kolhashiurim.com")&&report.contains("host=edge.qa.kolhalashon.com"),"exact provider DNS hostnames retained");
+  expect(report.contains("provider_endpoint stage=request protocol=https host=stream-qa-01.kolhashiurim.com port=default media=m3u8"),"exact provider endpoint summary");
+  expect(!report.contains("private-test.invalid")&&!report.contains("secret-id")&&!report.contains("secret-query"),"unrelated domain and path/query remain redacted");
   expect(report.contains("path_category=m3u8")&&report.contains("host=www.kolhashiurim.com")&&report.contains("path_category=phone-app-player")&&report.contains("status=403"),"hosted route category and observed error status");
   expect(report.contains("authorization")&&report.contains("cookie")&&report.contains("range=bytes=0-1024")&&report.contains("accept=video"),"safe request header metadata");
   expect(!report.contains("secret-cookie")&&!report.contains("private-device")&&!report.contains("secret-id")&&!report.contains("secret-path")&&!report.contains("secret-query")&&!report.contains("~khl5555")&&!report.contains("X-Private-Secret")&&!report.contains("private-header"),"hosted report excludes URL identifiers and private header values");

@@ -37,10 +37,10 @@ final class Diagnostics {
  // metadata. Never save a URL/query, raw headers, page text or credentials.
  private static String hostedHost(String h){
   if(h==null)return "none";h=h.toLowerCase(Locale.ROOT);
-  if(!h.matches("[a-z0-9.-]{1,120}")||h.contains(".."))return "other";
-  if(HostedRoute.domain(h,"kolhalashon.com")||HostedRoute.domain(h,"kolhashiurim.com")||HostedRoute.domain(h,"kolhl.com")){
-   return one(h,"api.kolhalashon.com","www.kolhalashon.com","www2.kolhalashon.com","kolhalashon.com","www.kolhashiurim.com","kolhashiurim.com","mp4.kolhashiurim.com","kolhl.com").equals("other")?"provider-subdomain":h;
-  }
+  // Owner requested the actual provider DNS hostname, not a placeholder. Only
+  // syntactically valid names under these exact provider-controlled domains qualify.
+  if(h.length()>120||!h.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"))return "other";
+  if(HostedRoute.domain(h,"kolhalashon.com")||HostedRoute.domain(h,"kolhashiurim.com")||HostedRoute.domain(h,"kolhl.com"))return h;
   // Only recognizable public infrastructure domains; an arbitrary subdomain can carry a token.
   for(String cdn:new String[]{"cloudflare.com","cloudfront.net","akamai.net","akamaized.net","googlevideo.com","googleapis.com","gstatic.com","azureedge.net","b-cdn.net"})
    if(HostedRoute.domain(h,cdn))return "external-"+cdn;
@@ -78,6 +78,8 @@ final class Diagnostics {
    if(observedRequests.size()<128||observedRequests.containsKey(signature))observedRequests.put(signature,Math.min(count,1000000));
    if(count>1&&count%20!=0)return;
   }
+  if(HostedRoute.domain(host,"kolhalashon.com")||HostedRoute.domain(host,"kolhashiurim.com")||HostedRoute.domain(host,"kolhl.com"))
+   add("hosted provider_endpoint stage="+label+" protocol="+scheme+" host="+host+" port="+port+" media="+kind);
   add("hosted stage="+label+" method="+one(method,"GET","POST","HEAD","OPTIONS")+" main="+mainFrame+" protocol="+scheme+" host="+host+" port="+port+" path_category="+kind+" path_pattern="+pattern+" path_depth="+depth+" query_fields="+query+" status="+(status>=100&&status<=599?status:"unknown"));
   if(headers!=null&&!headers.isEmpty()){
    SortedSet<String> names=new TreeSet<>();int hidden=0;
@@ -111,7 +113,7 @@ final class Diagnostics {
   add("hosted media state="+one(state,"sample","empty","key-play","key-pause","key-seek","key-unavailable","error","blocked","fullscreen","rotation","retry")+" ready="+Math.max(0,Math.min(4,ready))+" error="+Math.max(0,Math.min(4,error))+" paused="+paused+" seekable="+seekable);
  }
  static synchronized String report(int api){
-  StringBuilder out=new StringBuilder("Kol Haloshon.debug 2.63 (263)\nNative and hosted diagnostics; observed WebView metadata only, not a full network trace.\nUTC generated: ").append(utc()).append("\nAndroid API: ").append(api>0&&api<1000?api:0).append("\nCurrent process session only; maximum ").append(LIMIT).append(" events; older events discarded: ").append(dropped).append("\nNo broadcast titles, identifiers, full URLs, private header values, cookies, access codes or credentials.\n\n");
+  StringBuilder out=new StringBuilder("Kol Haloshon.debug 2.64 (264)\nNative and hosted diagnostics; observed WebView metadata only, not a full network trace.\nUTC generated: ").append(utc()).append("\nAndroid API: ").append(api>0&&api<1000?api:0).append("\nCurrent process session only; maximum ").append(LIMIT).append(" events; older events discarded: ").append(dropped).append("\nExact provider DNS hostnames retained; unrelated hosts, broadcast identifiers, full URLs, private header values, cookies, access codes and credentials excluded.\n\n");
   for(String e:events)out.append(e).append('\n');return out.toString();
  }
 }

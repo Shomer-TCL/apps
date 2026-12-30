@@ -10,7 +10,7 @@ final class DiagnosticExport {
  static final int REQUEST=862;
  private DiagnosticExport(){}
  static boolean request(Activity a,boolean hebrew){
-  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"Kol-Haloshon-diagnostics.txt");
+  Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"Kol-Haloshon-diagnostics-2.64.txt");
   try{a.startActivityForResult(i,REQUEST);return true;}catch(RuntimeException e){Toast.makeText(a,hebrew?"לא ניתן לפתוח בורר קבצים":"Document picker unavailable",Toast.LENGTH_SHORT).show();return false;}
  }
  static void result(Activity a,int result,Intent data,boolean hebrew){

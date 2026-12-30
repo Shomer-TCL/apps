@@ -200,3 +200,10 @@ are recorded, not a complete traffic dump. No extra media requests are made.
 Offline host tests and a real Android WebView with locally synthesized silence
 validate the launch, media and keypad paths; real provider playback must be
 verified by the owner on Flip 2. Production must not change during this trial.
+
+### Debug 2.64: exact provider DNS names
+The owner confirmed the original hosted video player and physical OK on Flip 2.
+This narrow debug update preserves the working 2.63 player and records the exact
+observed DNS hostname under kolhalashon.com, kolhashiurim.com, or kolhl.com,
+including subdomains. Unrelated hosts and private path/query/header values
+remain redacted. No request is made merely to identify the hostname.

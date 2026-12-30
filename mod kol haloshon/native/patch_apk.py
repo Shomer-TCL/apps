@@ -54,7 +54,7 @@ def patch_manifest(raw):
     require(u16(raw,0)==3 and u16(raw,2)==8 and u32(raw,4)==len(raw),"unexpected manifest")
     entries=list(chunks(raw,8,len(raw)));require(u16(entries[0],0)==1,"missing pool")
     original=parse_pool(entries[0]);pool=list(original);names=["2.53","com.khl.kiosk.MainMenu","com.khl.kiosk.KhlMediaPlayer","com.khl.kiosk.BackgroundMusic"]
-    replaces=["2.63",PREFIX+"HomeActivity",PREFIX+"PlayerActivity",PREFIX+"PlaybackService"]
+    replaces=["2.64",PREFIX+"HomeActivity",PREFIX+"PlayerActivity",PREFIX+"PlaybackService"]
     for a,b in zip(names,replaces):
         require(pool.count(a)==1,"unexpected old string "+a);pool[pool.index(a)]=b
     require(pool.count(OLD)==1,"missing original package")
@@ -81,7 +81,7 @@ def patch_manifest(raw):
             tag=original[u32(c,20)];attrs=attributes(c);by={original[u32(a,4)]:a for a in attrs}
             if tag=="manifest":
                 require(u32(by["versionCode"],16)==253,"unexpected old version")
-                setvalue(by["versionCode"],263);c=setattrs(c,attrs)
+                setvalue(by["versionCode"],264);c=setattrs(c,attrs)
             elif tag=="application":
                 require("label" in by,"missing label");setvalue(by["label"],label,3,label);c=setattrs(c,attrs)
             elif tag=="uses-sdk":

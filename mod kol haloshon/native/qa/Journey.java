@@ -139,6 +139,11 @@ public final class Journey extends Instrumentation {
   runOnMainSync(()->web.evaluateJavascript(script,r->{value.set(r);latch.countDown();}));latch.await(4,java.util.concurrent.TimeUnit.SECONDS);return value.get();
  }
  void checkDiagnosticExport()throws Exception{
+  // Same production Diagnostics entry point for a fixed synthetic provider subdomain;
+  // no external network or actual provider URL is requested by this fixture.
+  Method observed=type("com.shomer.kolh.nativeui.Diagnostics").getDeclaredMethod("hosted",String.class,String.class,String.class,boolean.class,int.class,Map.class);observed.setAccessible(true);
+  observed.invoke(null,"request","https://stream-qa-01.kolhashiurim.com/live/qa-hidden-id/Playlist.m3u8?token=qa-hidden-token","GET",false,0,Collections.emptyMap());
+  observed.invoke(null,"request","https://stream-qa-01.kolhashiurim.com.private-test.invalid/live/qa-hidden-id/Playlist.m3u8","GET",false,0,Collections.emptyMap());
   key(KeyEvent.KEYCODE_F1);awaitText(home,"Export diagnostics");
   ContentValues values=new ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"Kol-diagnostic-qa.txt");values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"text/plain");values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/KolDiagnosticQA");
   ContentResolver resolver=target.getContentResolver();
@@ -154,6 +159,7 @@ public final class Journey extends Instrumentation {
    String text="";long deadline=SystemClock.uptimeMillis()+5000;
    while(!text.startsWith("Kol Haloshon.debug")&&SystemClock.uptimeMillis()<deadline){sleep(150);text=readExport(resolver,uri);}
    check(text.contains("Native and hosted diagnostics")&&text.contains("metadata method=GetNewLiveAudioList2")&&text.contains("metadata method=GetLiveVideoListWithAccessCode2"),"saved UTF-8 report with audio/video metadata");
+   check(text.contains("host=stream-qa-01.kolhashiurim.com")&&!text.contains("qa-hidden-id")&&!text.contains("qa-hidden-token")&&!text.contains("private-test.invalid"),"export preserves provider hostname but not secret path/query or unrelated domain");
    check(text.contains("hosted stage=open")&&text.contains("path_category=phone-app-player")&&text.contains("hosted media state="),"hosted player diagnostics exported alongside native");
    check(text.contains("route format=audio")&&text.contains("route format=video")&&text.contains("stage=prepareAsync")&&text.contains("cache=not-used"),"saved route/stage/list evidence");
    check(!text.contains("~khl1234")&&!text.contains("~khl4321")&&!text.contains("Synthetic video alias")&&!text.contains("Synthetic audio alias")&&!text.contains("qaAudio4321")&&!text.contains("qaVideo1234")&&!text.contains("FileID=")&&!text.contains("http://")&&!text.contains("https://"),"export omits identifiers, titles and full URLs");
