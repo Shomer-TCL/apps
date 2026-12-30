@@ -51,6 +51,11 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_F1);choose(home,"Show audio & video");awaitText(home,"Synthetic audio-only folder");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Live shiurim");check(!adapterTitle(home,"Audio source")&&adapterTitle(home,"Live connection"),"retired audio source absent, both transports retained");choose(home,"Mode");check(!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Audio source"),"current audio replay mode retained");choose(home,"Select shiur");awaitText(home,"Synthetic audio replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
+  // Real home-to-hosted launch; provider network remains fenced. Local fixture uses WebView's
+  // actual HTML media implementation, no external content or credentials.
+  checkHosted(false);
+  choose(home,"Format");checkHosted(true);choose(home,"Format");
+  choose(home,"Live connection");check(adapterTitle(home,"Live connection"),"HTTP fallback remains selectable");
   choose(home,"Select shiur");awaitText(home,"Synthetic audio alias");ActivityMonitor am=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio alias");player=waitForMonitorWithTimeout(am,10000);check(player!=null,"current audio alias selected through native menu");
   long audioDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<audioDeadline)sleep(100);check(server()!=null,"fenced audio service started");sleep(400);
@@ -101,6 +106,32 @@ public final class Journey extends Instrumentation {
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
  }
+ void checkHosted(boolean video)throws Exception{
+  choose(home,"Select shiur");String title=video?"Synthetic video alias":"Synthetic audio alias";awaitText(home,title);
+  ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.HostedPlayerActivity",null,false);
+  choose(home,title);Activity h=waitForMonitorWithTimeout(monitor,10000);check(h!=null,"default hosted live selection "+title);
+  String address=h.getIntent().getStringExtra("page");check(address!=null&&address.startsWith("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=")&&address.endsWith((video?"&FileType=Video":"")+"&Live=true"),"exact original hosted page selection");
+  check(textExists(h,"Options")&&textExists(h,"Play/Pause")&&textExists(h,"Back"),"hosted keypad footer");
+  Field w=h.getClass().getDeclaredField("web");w.setAccessible(true);android.webkit.WebView web=(android.webkit.WebView)w.get(h);check(web!=null,"real WebView exists");
+  AtomicReference<Boolean> safeSettings=new AtomicReference<>(false);runOnMainSync(()->safeSettings.set(!web.getSettings().getAllowFileAccess()&&!web.getSettings().getAllowContentAccess()&&!web.getSettings().getJavaScriptCanOpenWindowsAutomatically()));check(safeSettings.get(),"hosted secure WebView settings");
+  // Offline local HTML fixture, use genuine silent WAV in a Blob to exercise play and seek.
+  sleep(500);Field failed=h.getClass().getDeclaredField("pageFailed");failed.setAccessible(true);
+  String html="<html><body><"+(video?"video":"audio")+" id='m' controls></"+(video?"video":"audio")+"><script>var n=8000*60,b=new ArrayBuffer(44+n*2),v=new DataView(b);function txt(p,s){for(var i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))}txt(0,'RIFF');v.setUint32(4,36+n*2,true);txt(8,'WAVE');txt(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);txt(36,'data');v.setUint32(40,n*2,true);document.getElementById('m').src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));</script></body></html>";
+  runOnMainSync(()->{try{web.stopLoading();failed.setBoolean(h,false);web.loadDataWithBaseURL("https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx",html,"text/html","UTF-8",null);}catch(Exception ex){throw new RuntimeException(ex);}});
+  long deadline=SystemClock.uptimeMillis()+12000;while(SystemClock.uptimeMillis()<deadline&&!webValue(web,"!!(document.getElementById('m')&&document.getElementById('m').readyState>=2)").equals("true"))sleep(150);
+  check(webValue(web,"!!(document.getElementById('m')&&document.getElementById('m').readyState>=2)").equals("true"),"synthetic hosted HTML media ready");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(700);check(webValue(web,"document.getElementById('m').paused").equals("false"),"hosted OK genuinely plays");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(400);check(webValue(web,"document.getElementById('m').paused").equals("true"),"hosted OK genuinely pauses");
+  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(500);check(Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"))>=24,"hosted right seeks actual HTML media");
+  key(KeyEvent.KEYCODE_5);sleep(500);double at=Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"));check(at>=28&&at<=32,"hosted digit seeks to actual midpoint");
+  if(video){key(KeyEvent.KEYCODE_DPAD_UP);sleep(350);check(!textExists(h,title),"hosted full screen");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);check(w.get(h)==web,"hosted rotation preserves WebView");check(Math.abs(Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"))-at)<2,"hosted fullscreen/rotation preserves position");key(KeyEvent.KEYCODE_DPAD_UP);key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(500);}
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Hosted player options");check(textExists(h,"Options"),"hosted options keeps footer");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(500);
+  check(h.isFinishing()||h.isDestroyed(),"hosted Back closes playback");key(KeyEvent.KEYCODE_BACK);sleep(250);
+ }
+ String webValue(android.webkit.WebView web,String script)throws Exception{
+  java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);AtomicReference<String> value=new AtomicReference<>("");
+  runOnMainSync(()->web.evaluateJavascript(script,r->{value.set(r);latch.countDown();}));latch.await(4,java.util.concurrent.TimeUnit.SECONDS);return value.get();
+ }
  void checkDiagnosticExport()throws Exception{
   key(KeyEvent.KEYCODE_F1);awaitText(home,"Export diagnostics");
   ContentValues values=new ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"Kol-diagnostic-qa.txt");values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"text/plain");values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/KolDiagnosticQA");
@@ -116,7 +147,8 @@ public final class Journey extends Instrumentation {
    choose(home,"Export diagnostics");check(save.getHits()==1,"explicit selected destination");removeMonitor(save);
    String text="";long deadline=SystemClock.uptimeMillis()+5000;
    while(!text.startsWith("Kol Haloshon.debug")&&SystemClock.uptimeMillis()<deadline){sleep(150);text=readExport(resolver,uri);}
-   check(text.contains("Native-only diagnostics")&&text.contains("metadata method=GetNewLiveAudioList2")&&text.contains("metadata method=GetLiveVideoListWithAccessCode2"),"saved UTF-8 report with audio/video metadata");
+   check(text.contains("Native and hosted diagnostics")&&text.contains("metadata method=GetNewLiveAudioList2")&&text.contains("metadata method=GetLiveVideoListWithAccessCode2"),"saved UTF-8 report with audio/video metadata");
+   check(text.contains("hosted stage=open")&&text.contains("path_category=phone-app-player")&&text.contains("hosted media state="),"hosted player diagnostics exported alongside native");
    check(text.contains("route format=audio")&&text.contains("route format=video")&&text.contains("stage=prepareAsync")&&text.contains("cache=not-used"),"saved route/stage/list evidence");
    check(!text.contains("~khl1234")&&!text.contains("~khl4321")&&!text.contains("Synthetic video alias")&&!text.contains("Synthetic audio alias")&&!text.contains("qaAudio4321")&&!text.contains("qaVideo1234")&&!text.contains("FileID=")&&!text.contains("http://")&&!text.contains("https://"),"export omits identifiers, titles and full URLs");
   }finally{resolver.delete(uri,null,null);}

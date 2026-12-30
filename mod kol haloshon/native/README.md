@@ -169,3 +169,34 @@ host, fixed route category and native player stage/error codes. It never records
 full URLs, IDs, titles, raw responses, headers, keys or access codes. A cancelled
 picker writes nothing; no new permission, telemetry or network request is added.
 The original hosted player is not included, and provider playback remains unverified.
+
+
+### Debug 2.63: original live hosted-player trial
+
+The default Live now connection is the original provider PhoneAppPlayer.aspx
+route, with the original broadcast FileID, Position=0, video flag and Live=true.
+The two prior direct HTTP/RTSP modes remain selectable for comparison. Replay,
+archive, search, local playback, bookmarks, downloads and stable app data are
+unchanged. This is a separate debug package, not a production update.
+
+The dedicated WebView has no address field, arbitrary intent dispatch, native
+JavaScript bridge, local file/content access, popup or device permission grants.
+It uses ordinary provider navigation, cancels certificate errors, and keeps the
+same WebView through screen rotation/fullscreen. OK toggles an accessible HTML
+media element (Space fallback); arrows and held arrows seek only when supported,
+digits seek within available range, Up fullscreen and Down rotate for video.
+Cross-origin iframe/player controls cannot be guaranteed by this implementation.
+
+Diagnostics export is local and user-initiated. It includes observed WebView
+request/navigation/error callbacks, sanitized domain/path shape, media type,
+protocol, port, category, visible response status, recognized header names and
+nonsecret typed values, accessible media state/source and Resource Timing.
+Full URLs, identifiers, arbitrary path/query values, secret header values,
+authorization, cookies, access codes, page text and media payloads are not
+exported. WebView cannot report all redirected resource requests or successful
+response headers; headers that it exposes on errors and safe request metadata
+are recorded, not a complete traffic dump. No extra media requests are made.
+
+Offline host tests and a real Android WebView with locally synthesized silence
+validate the launch, media and keypad paths; real provider playback must be
+verified by the owner on Flip 2. Production must not change during this trial.

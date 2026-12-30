@@ -4,9 +4,10 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 /** Process-local, bounded, typed native diagnostics. No raw request or response fields. */
 final class Diagnostics {
- private static final int LIMIT=192,MAX_LINE=240;
+ private static final int LIMIT=192,MAX_LINE=330;
  private static final ArrayDeque<String> events=new ArrayDeque<>();
  private static int dropped;
+ private static final LinkedHashMap<String,Integer> observedRequests=new LinkedHashMap<>();
  private Diagnostics(){}
  static long now(){return System.nanoTime();}
  static long elapsed(long start){return start<=0?0:Math.max(0,Math.min(3600000L,(now()-start)/1000000L));}
@@ -32,8 +33,82 @@ final class Diagnostics {
   String safeCode=code!=null&&code.matches("MediaPlayer -?[0-9]{1,10}/-?[0-9]{1,10}")?code:"n/a";
   add("player format="+format(video)+" stage="+label+" reason="+cause+" native="+safeCode+" elapsed_ms="+elapsed(start));
  }
+ // WebView only exposes observed requests, error responses and accessible DOM/resource
+ // metadata. Never save a URL/query, raw headers, page text or credentials.
+ private static String hostedHost(String h){
+  if(h==null)return "none";h=h.toLowerCase(Locale.ROOT);
+  if(!h.matches("[a-z0-9.-]{1,120}")||h.contains(".."))return "other";
+  if(HostedRoute.domain(h,"kolhalashon.com")||HostedRoute.domain(h,"kolhashiurim.com")||HostedRoute.domain(h,"kolhl.com")){
+   return one(h,"api.kolhalashon.com","www.kolhalashon.com","www2.kolhalashon.com","kolhalashon.com","www.kolhashiurim.com","kolhashiurim.com","mp4.kolhashiurim.com","kolhl.com").equals("other")?"provider-subdomain":h;
+  }
+  // Only recognizable public infrastructure domains; an arbitrary subdomain can carry a token.
+  for(String cdn:new String[]{"cloudflare.com","cloudfront.net","akamai.net","akamaized.net","googlevideo.com","googleapis.com","gstatic.com","azureedge.net","b-cdn.net"})
+   if(HostedRoute.domain(h,cdn))return "external-"+cdn;
+  return "external-redacted";
+ }
+ private static String mediaKind(String path){
+  if(path==null)return "other";String p=path.toLowerCase(Locale.ROOT);
+  if(p.equals("/new/media/phoneappplayer.aspx"))return "phone-app-player";
+  for(String ext:new String[]{"m3u8","mpd","mp4","m4a","mp3","aac","webm","ts","m4s","cmfv","cmfa","js","css","aspx","html","json","xml","png","jpg","woff2"})
+   if(p.endsWith("."+ext))return ext;
+  return p.startsWith("/live/")||p.startsWith("/liveaudio/")?"live-path":"other";
+ }
+ private static String pathPattern(String path){
+  StringBuilder b=new StringBuilder();int parts=0;
+  for(String segment:path.split("/")){
+   if(segment.isEmpty())continue;if(++parts>8){b.append("/...");break;}
+   String lower=segment.toLowerCase(Locale.ROOT),safe=one(lower,"new","media","phoneappplayer.aspx","live","liveaudio","mp3","mp4","playlist.m3u8","manifest.mpd","hls","dash","stream","video","audio");
+   if(safe.equals("other")){String kind=mediaKind("/"+segment);safe=kind.equals("other")||kind.equals("live-path")?"{segment}":"{segment}."+kind;}
+   b.append('/').append(safe);if(b.length()>95){b.setLength(95);break;}
+  }
+  return b.length()==0?"/":b.toString();
+ }
+ static synchronized void hosted(String stage,String address,String method,boolean mainFrame,int status,Map<String,String> headers){
+  String scheme="other",host="none",port="default",kind="other",pattern="none";int depth=0,query=0;
+  try{URI u=new URI(address);scheme=one(u.getScheme(),"http","https","rtsp","blob","data");host=hostedHost(u.getHost());
+   if(u.getPort()>0)port=Integer.toString(u.getPort());String path=u.getRawPath();kind=mediaKind(path);
+   if(path!=null){depth=Math.min(99,path.split("/",-1).length-1);pattern=pathPattern(path);}
+   String q=u.getRawQuery();if(q!=null&&!q.isEmpty())query=Math.min(99,q.split("&",-1).length);
+  }catch(Exception ignored){}
+  String label=one(stage,"open","navigation","blocked-navigation","request","page-start","page-finish","http-error","network-error","ssl-error","media-element","resource-timing","renderer-gone","retry");
+  if(label.equals("open")||label.equals("retry"))observedRequests.clear();
+  if(label.equals("request")){
+   String signature=scheme+"|"+host+"|"+port+"|"+kind+"|"+mainFrame+"|"+depth+"|"+query;
+   int count=observedRequests.containsKey(signature)?observedRequests.get(signature)+1:1;
+   if(observedRequests.size()<128||observedRequests.containsKey(signature))observedRequests.put(signature,Math.min(count,1000000));
+   if(count>1&&count%20!=0)return;
+  }
+  add("hosted stage="+label+" method="+one(method,"GET","POST","HEAD","OPTIONS")+" main="+mainFrame+" protocol="+scheme+" host="+host+" port="+port+" path_category="+kind+" path_pattern="+pattern+" path_depth="+depth+" query_fields="+query+" status="+(status>=100&&status<=599?status:"unknown"));
+  if(headers!=null&&!headers.isEmpty()){
+   SortedSet<String> names=new TreeSet<>();int hidden=0;
+   String range="none",content="none",accept="none",cache="none";
+   for(Map.Entry<String,String> h:headers.entrySet()){
+    String n=h.getKey()==null?"":h.getKey().toLowerCase(Locale.ROOT),v=h.getValue()==null?"":h.getValue().toLowerCase(Locale.ROOT);
+    if(Arrays.asList("accept","accept-encoding","accept-language","content-type","content-length","content-range","range","cache-control","user-agent","origin","referer","location","cookie","set-cookie","authorization","www-authenticate","connection","host").contains(n)){names.add(n);}
+    else {hidden++;continue;}
+    if(n.equals("range")&&v.matches("bytes=[0-9]{0,15}-[0-9]{0,15}"))range=v;
+    if(n.equals("content-type"))content=contentKind(v);
+    if(n.equals("accept"))accept=contentKind(v);
+    if(n.equals("cache-control"))cache=v.contains("no-cache")?"no-cache":v.contains("no-store")?"no-store":v.contains("max-age")?"max-age":"other";
+   }
+   add("hosted headers names="+joinNames(names)+" other_count="+Math.min(99,hidden)+" values_redacted=true");
+   add("hosted header-types range="+range+" content="+content+" accept="+accept+" cache="+cache);
+  }
+ }
+ private static String joinNames(Set<String> names){StringBuilder b=new StringBuilder();for(String n:names){if(b.length()!=0)b.append(',');b.append(n);}return b.toString();}
+ private static String contentKind(String v){
+  if(v.contains("mpegurl"))return "hls";if(v.contains("dash+xml"))return "dash";if(v.startsWith("video/"))return "video";if(v.startsWith("audio/"))return "audio";
+  if(v.contains("text/html"))return "html";if(v.contains("application/json"))return "json";if(v.contains("application/javascript"))return "javascript";if(v.contains("*/*"))return "any";if(v.contains("application/octet-stream"))return "binary";return "other";
+ }
+ static String hostedFingerprint(String stage,String address,int status){
+  try{URI u=new URI(address);return stage+"|"+one(u.getScheme(),"http","https","rtsp","blob","data")+"|"+hostedHost(u.getHost())+"|"+mediaKind(u.getRawPath())+"|"+status;}catch(Exception ignored){return stage+"|other";}
+ }
+ static void hostedWebError(int code){add("hosted WebView error_code="+Math.max(-1000,Math.min(1000,code)));}
+ static void hostedState(String state,int ready,int error,boolean paused,boolean seekable){
+  add("hosted media state="+one(state,"sample","empty","key-play","key-pause","key-seek","key-unavailable","error","blocked","fullscreen","rotation","retry")+" ready="+Math.max(0,Math.min(4,ready))+" error="+Math.max(0,Math.min(4,error))+" paused="+paused+" seekable="+seekable);
+ }
  static synchronized String report(int api){
-  StringBuilder out=new StringBuilder("Kol Haloshon.debug 2.62 (262)\nNative-only diagnostics; no hosted player or traffic capture.\nUTC generated: ").append(utc()).append("\nAndroid API: ").append(api>0&&api<1000?api:0).append("\nCurrent process session only; maximum ").append(LIMIT).append(" events; older events discarded: ").append(dropped).append("\nNo broadcast titles, identifiers, full URLs, headers, cookies, access codes or credentials.\n\n");
+  StringBuilder out=new StringBuilder("Kol Haloshon.debug 2.63 (263)\nNative and hosted diagnostics; observed WebView metadata only, not a full network trace.\nUTC generated: ").append(utc()).append("\nAndroid API: ").append(api>0&&api<1000?api:0).append("\nCurrent process session only; maximum ").append(LIMIT).append(" events; older events discarded: ").append(dropped).append("\nNo broadcast titles, identifiers, full URLs, private header values, cookies, access codes or credentials.\n\n");
   for(String e:events)out.append(e).append('\n');return out.toString();
  }
 }

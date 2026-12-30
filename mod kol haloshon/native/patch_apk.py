@@ -54,13 +54,14 @@ def patch_manifest(raw):
     require(u16(raw,0)==3 and u16(raw,2)==8 and u32(raw,4)==len(raw),"unexpected manifest")
     entries=list(chunks(raw,8,len(raw)));require(u16(entries[0],0)==1,"missing pool")
     original=parse_pool(entries[0]);pool=list(original);names=["2.53","com.khl.kiosk.MainMenu","com.khl.kiosk.KhlMediaPlayer","com.khl.kiosk.BackgroundMusic"]
-    replaces=["2.62",PREFIX+"HomeActivity",PREFIX+"PlayerActivity",PREFIX+"PlaybackService"]
+    replaces=["2.63",PREFIX+"HomeActivity",PREFIX+"PlayerActivity",PREFIX+"PlaybackService"]
     for a,b in zip(names,replaces):
         require(pool.count(a)==1,"unexpected old string "+a);pool[pool.index(a)]=b
     require(pool.count(OLD)==1,"missing original package")
     pool[pool.index(OLD)]=DEBUG
     label=len(pool);pool.append(LABEL)
     fore=len(pool);pool.append("android.permission.FOREGROUND_SERVICE")
+    hosted=len(pool);pool.append(PREFIX+"HostedPlayerActivity")
     changes=original.index("configChanges")
     config_attr=None
     for c in entries:
@@ -80,7 +81,7 @@ def patch_manifest(raw):
             tag=original[u32(c,20)];attrs=attributes(c);by={original[u32(a,4)]:a for a in attrs}
             if tag=="manifest":
                 require(u32(by["versionCode"],16)==253,"unexpected old version")
-                setvalue(by["versionCode"],262);c=setattrs(c,attrs)
+                setvalue(by["versionCode"],263);c=setattrs(c,attrs)
             elif tag=="application":
                 require("label" in by,"missing label");setvalue(by["label"],label,3,label);c=setattrs(c,attrs)
             elif tag=="uses-sdk":
@@ -104,6 +105,13 @@ def patch_manifest(raw):
                 elif old==names[2]:
                     setvalue(by["configChanges"],0xfa0)
                     attrs=[a for a in attrs if original[u32(a,4)]!="theme"]
+                    # Clone the original internal player's attribute envelope, without
+                    # any intent filter. Separate debug-only Activity keeps native replay unchanged.
+                    ha=[bytearray(a) for a in attrs]
+                    for a in ha:
+                        if original[u32(a,4)]=="name":setvalue(a,hosted,3,hosted)
+                    out.append(setattrs(c,ha))
+                    out.append(struct.pack("<HHI",0x103,16,24)+c[8:16]+c[16:24])
                 c=setattrs(c,attrs)
             elif tag=="intent-filter" and component==names[3]:
                 # Remove the obsolete externally callable service action. Service is internal
@@ -172,7 +180,7 @@ def main():
     require(hashlib.sha256(a.base.read_bytes()).hexdigest()==BASE_SHA,"wrong authorized baseline")
     native=a.dex.read_bytes();classes=descriptors(native)
     require(len(classes)>=20 and len(classes)==len(set(classes)) and all(x.startswith("Lcom/shomer/kolh/nativeui/") or x=="Lcom/android/tools/r8/annotations/LambdaMethod;" for x in classes),"unexpected native class or leaked compile-only stub")
-    for name in ("HomeActivity","PlayerActivity","PlaybackService"):
+    for name in ("HomeActivity","PlayerActivity","HostedPlayerActivity","PlaybackService"):
         require("Lcom/shomer/kolh/nativeui/"+name+";" in classes,"missing entry point "+name)
     legacy=debug_dex(a.base.resolve(),a.apktool.resolve());rename.OLD=OLD;rename.NEW=DEBUG
     with zipfile.ZipFile(a.base) as original:
