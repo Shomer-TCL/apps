@@ -140,3 +140,7 @@ The original APK's optional old audio list+WAV contract is preserved via an expl
 Host diagnostics traverse actual metadata paths, compare ID and path requests, and count named
 versus unnamed live records. No response payload, access code, media URL, or media is persisted or
 played in QA. Native testing remains fenced in both IP families; release_ready remains false.
+
+## Debug 2.57 physical-feedback changes
+
+Minimal player: compact timeline and softkey bar only; one-time keypad guide; preserved direct controls and decoder continuity. Provider: explicit UTF-8 for SOAP and exact original native metadata resolver; verified real Hebrew topic and rabbi response counts, modern numeric archive replay IDs use file ID resolution, actual playback remains unverified on the cloud network due to provider challenge.

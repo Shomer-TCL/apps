@@ -218,14 +218,14 @@ done
 fence
 timeout 180s python3 "$src/metadata-diagnostic.py" "$base/wire" | tee "$base/metadata-diagnostic.jsonl" || echo 'Metadata diagnostic did not complete; real provider unverified.'
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.56-debug-unsigned-testing.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.57-debug-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-2.56-debug-unsigned-testing.apk'
+apk=out/'shomer-kol-native-2.57-debug-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.56','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':66,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.57','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':66,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3
