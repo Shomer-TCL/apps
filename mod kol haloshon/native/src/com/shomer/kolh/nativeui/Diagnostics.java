@@ -4,7 +4,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 /** Process-local, bounded, typed native diagnostics. No raw request or response fields. */
 final class Diagnostics {
- private static final int LIMIT=192,MAX_LINE=330;
+ private static final int LIMIT=192,MAX_LINE=300;
  private static final ArrayDeque<String> events=new ArrayDeque<>();
  private static int dropped;
  private static final LinkedHashMap<String,Integer> observedRequests=new LinkedHashMap<>();
@@ -81,18 +81,21 @@ final class Diagnostics {
   add("hosted stage="+label+" method="+one(method,"GET","POST","HEAD","OPTIONS")+" main="+mainFrame+" protocol="+scheme+" host="+host+" port="+port+" path_category="+kind+" path_pattern="+pattern+" path_depth="+depth+" query_fields="+query+" status="+(status>=100&&status<=599?status:"unknown"));
   if(headers!=null&&!headers.isEmpty()){
    SortedSet<String> names=new TreeSet<>();int hidden=0;
-   String range="none",content="none",accept="none",cache="none";
+   String range="none",content="none",accept="none",cache="none",challenge="none",server="none",length="none";
    for(Map.Entry<String,String> h:headers.entrySet()){
     String n=h.getKey()==null?"":h.getKey().toLowerCase(Locale.ROOT),v=h.getValue()==null?"":h.getValue().toLowerCase(Locale.ROOT);
-    if(Arrays.asList("accept","accept-encoding","accept-language","content-type","content-length","content-range","range","cache-control","user-agent","origin","referer","location","cookie","set-cookie","authorization","www-authenticate","connection","host").contains(n)){names.add(n);}
+    if(Arrays.asList("accept","accept-encoding","accept-language","content-type","content-length","content-range","range","cache-control","user-agent","origin","referer","location","cookie","set-cookie","authorization","www-authenticate","connection","host","cf-mitigated","server","accept-ranges","transfer-encoding").contains(n)){names.add(n);}
     else {hidden++;continue;}
     if(n.equals("range")&&v.matches("bytes=[0-9]{0,15}-[0-9]{0,15}"))range=v;
     if(n.equals("content-type"))content=contentKind(v);
     if(n.equals("accept"))accept=contentKind(v);
+    if(n.equals("cf-mitigated"))challenge=v.equals("challenge")?"challenge":"other";
+    if(n.equals("server"))server=one(v,"cloudflare","nginx","microsoft-iis","apache");
+    if(n.equals("content-length")&&v.matches("[0-9]{1,15}"))length=v;
     if(n.equals("cache-control"))cache=v.contains("no-cache")?"no-cache":v.contains("no-store")?"no-store":v.contains("max-age")?"max-age":"other";
    }
    add("hosted headers names="+joinNames(names)+" other_count="+Math.min(99,hidden)+" values_redacted=true");
-   add("hosted header-types range="+range+" content="+content+" accept="+accept+" cache="+cache);
+   add("hosted header-types range="+range+" content="+content+" accept="+accept+" cache="+cache+" challenge="+challenge+" server="+server+" content_length="+length);
   }
  }
  private static String joinNames(Set<String> names){StringBuilder b=new StringBuilder();for(String n:names){if(b.length()!=0)b.append(',');b.append(n);}return b.toString();}

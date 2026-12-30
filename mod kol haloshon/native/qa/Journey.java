@@ -117,10 +117,16 @@ public final class Journey extends Instrumentation {
   // Offline local HTML fixture, use genuine silent WAV in a Blob to exercise play and seek.
   sleep(500);Field failed=h.getClass().getDeclaredField("pageFailed");failed.setAccessible(true);
   String html="<html><body><"+(video?"video":"audio")+" id='m' controls></"+(video?"video":"audio")+"><script>var n=8000*60,b=new ArrayBuffer(44+n*2),v=new DataView(b);function txt(p,s){for(var i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i))}txt(0,'RIFF');v.setUint32(4,36+n*2,true);txt(8,'WAVE');txt(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);txt(36,'data');v.setUint32(40,n*2,true);document.getElementById('m').src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));</script></body></html>";
-  runOnMainSync(()->{try{web.stopLoading();failed.setBoolean(h,false);web.loadDataWithBaseURL("https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx",html,"text/html","UTF-8",null);}catch(Exception ex){throw new RuntimeException(ex);}});
+  runOnMainSync(()->{try{web.stopLoading();failed.setBoolean(h,false);web.loadDataWithBaseURL("https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx",html,"text/html","UTF-8","https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx");}catch(Exception ex){throw new RuntimeException(ex);}});
   long deadline=SystemClock.uptimeMillis()+12000;while(SystemClock.uptimeMillis()<deadline&&!webValue(web,"!!(document.getElementById('m')&&document.getElementById('m').readyState>=2)").equals("true"))sleep(150);
   check(webValue(web,"!!(document.getElementById('m')&&document.getElementById('m').readyState>=2)").equals("true"),"synthetic hosted HTML media ready");
-  key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(700);check(webValue(web,"document.getElementById('m').paused").equals("false"),"hosted OK genuinely plays");
+  Method canScript=h.getClass().getDeclaredMethod("canScript");canScript.setAccessible(true);AtomicReference<Boolean> can=new AtomicReference<>(false);
+  runOnMainSync(()->{try{failed.setBoolean(h,false);can.set((Boolean)canScript.invoke(h));}catch(Exception e){throw new RuntimeException(e);}});
+  check(can.get(),"synthetic hosted document has canonical player origin");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);deadline=SystemClock.uptimeMillis()+5000;String afterPlay="";
+  while(SystemClock.uptimeMillis()<deadline){afterPlay=webValue(web,"document.getElementById('m').paused");if(afterPlay.equals("false"))break;sleep(150);}
+  check(afterPlay.equals("false"),"hosted OK genuinely plays; paused="+afterPlay+" ready="+webValue(web,"document.getElementById('m').readyState")+" error="+webValue(web,"document.getElementById('m').error?document.getElementById('m').error.code:0"));
+
   key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(400);check(webValue(web,"document.getElementById('m').paused").equals("true"),"hosted OK genuinely pauses");
   key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(500);check(Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"))>=24,"hosted right seeks actual HTML media");
   key(KeyEvent.KEYCODE_5);sleep(500);double at=Double.parseDouble(webValue(web,"document.getElementById('m').currentTime"));check(at>=28&&at<=32,"hosted digit seeks to actual midpoint");

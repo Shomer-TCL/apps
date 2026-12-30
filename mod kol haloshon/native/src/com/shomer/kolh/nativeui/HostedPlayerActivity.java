@@ -22,8 +22,6 @@ public final class HostedPlayerActivity extends Activity {
  private FrameLayout frame; private LinearLayout root,bar; private TextView heading,status;
  private Look look; private String page; private boolean video,he,full,closed,visible,diagnosticPending,pageFailed;
  private boolean seekHeld;private int pressed=-1,device,epoch,pressEpoch;private long downTime;private int holdRepeats;
- private AudioManager audio;private boolean focus;
- private final AudioManager.OnAudioFocusChangeListener focusListener=change->{if(change<0){focus=false;pauseMedia();}};
  private String t(String en,String heb){return he?heb:en;}
  private final Runnable sample=new Runnable(){public void run(){if(visible&&!closed){sampleMedia();main.postDelayed(this,3000);}}};
  private final Runnable held=new Runnable(){public void run(){
@@ -36,8 +34,8 @@ public final class HostedPlayerActivity extends Activity {
   if(!HostedRoute.initial(page,video)){finish();return;}
   he=Boolean.TRUE.equals(new LegacyStore(this).app.UseHebrew());look=new Look(this);look.systemBars(this);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_MUSIC);
-  audio=(AudioManager)getSystemService(AUDIO_SERVICE);
-  // Stop any previously selected native audio/video when opening a hosted live stream.
+  // WebView/Chromium owns HTML media audio focus; do not compete with its focus
+  // request. Stop the previous native session before opening the hosted player.
   PlaybackService.Snapshot ss=PlaybackService.snapshot;if(ss.id!=0)PlaybackService.command(ss.id,"stop",0);
   if(saved!=null)full=saved.getBoolean("full");
   root=look.vertical();heading=look.label(getIntent().getStringExtra("title"),15,look.text,true);heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);heading.setPadding(look.dp(5),0,look.dp(5),0);root.addView(heading,new LinearLayout.LayoutParams(-1,look.dp(26)));
@@ -109,8 +107,7 @@ public final class HostedPlayerActivity extends Activity {
   });
   web.requestFocus();
  }
- private void open(boolean retry){if(web==null)return;pageFailed=false;seenMedia.clear();lastState="";Diagnostics.hosted(retry?"retry":"open",page,"GET",true,0,null);if(requestFocus())web.loadUrl(page);else status.setText(t("Audio unavailable • Retry","אודיו אינו זמין • נסה שוב"));}
- private boolean requestFocus(){if(audio==null)return true;if(focus)return true;focus=audio.requestAudioFocus(focusListener,AudioManager.STREAM_MUSIC,AudioManager.AUDIOFOCUS_GAIN)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;return focus;}
+ private void open(boolean retry){if(web==null)return;pageFailed=false;seenMedia.clear();lastState="";Diagnostics.hosted(retry?"retry":"open",page,"GET",true,0,null);web.loadUrl(page);}
  private boolean canScript(){return web!=null&&!closed&&HostedRoute.providerPage(web.getUrl())&&!pageFailed;}
  private final Set<String> seenMedia=new LinkedHashSet<>();private String lastState="";
  // Read accessible media elements and the browser's limited Resource Timing data.
@@ -136,7 +133,7 @@ public final class HostedPlayerActivity extends Activity {
   String fingerprint=Diagnostics.hostedFingerprint(kind,address,code);if(seenMedia.size()<128&&seenMedia.add(fingerprint))Diagnostics.hosted(kind,address,"GET",false,code,null);
  }
  private void toggle(){
-  if(pageFailed){open(true);return;}if(!requestFocus()||!canScript())return;
+  if(pageFailed){open(true);return;}if(!canScript()){Diagnostics.hostedState("key-unavailable",0,0,true,false);status.setText(t("Player not ready","הנגן אינו מוכן"));return;}
   web.evaluateJavascript("(function(){var m=document.querySelector('video,audio');if(!m)return 'missing';if(m.paused){try{var p=m.play();if(p&&p.catch)p.catch(function(){});return 'play'}catch(e){return 'missing'}}m.pause();return 'pause'})()",r->{
    if(closed)return;String result=unquote(r);Diagnostics.hostedState(result.equals("play")?"key-play":result.equals("pause")?"key-pause":"key-unavailable",0,0,result.equals("pause"),false);
    if(result.equals("missing"))sendPageKey(KeyEvent.KEYCODE_SPACE);sampleMedia();
@@ -186,10 +183,10 @@ public final class HostedPlayerActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==DiagnosticExport.REQUEST&&diagnosticPending){diagnosticPending=false;DiagnosticExport.result(this,result,data,he);}}
  @Override protected void onResume(){super.onResume();visible=true;if(web!=null)web.onResume();main.removeCallbacks(sample);main.post(sample);}
- @Override protected void onPause(){visible=false;cancelPress();main.removeCallbacks(sample);pauseMedia();if(web!=null)web.onPause();if(audio!=null&&focus){audio.abandonAudioFocus(focusListener);focus=false;}super.onPause();}
+ @Override protected void onPause(){visible=false;cancelPress();main.removeCallbacks(sample);pauseMedia();if(web!=null)web.onPause();super.onPause();}
  @Override protected void onSaveInstanceState(Bundle out){out.putBoolean("full",full);super.onSaveInstanceState(out);}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);cancelPress();epoch++;layout();}
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused)cancelPress();else if(root!=null)layout();}
  private void closeWeb(){if(web==null)return;WebView v=web;web=null;if(custom!=null)hideCustom();frame.removeView(v);v.stopLoading();v.destroy();}
- @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);if(audio!=null&&focus)audio.abandonAudioFocus(focusListener);closeWeb();super.onDestroy();}
+ @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);closeWeb();super.onDestroy();}
 }
