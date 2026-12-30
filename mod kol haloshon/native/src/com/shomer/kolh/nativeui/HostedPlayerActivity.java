@@ -20,7 +20,7 @@ public final class HostedPlayerActivity extends Activity {
  private final Handler main=new Handler(Looper.getMainLooper());
  private WebView web; private View custom; private WebChromeClient.CustomViewCallback customCallback;
  private FrameLayout frame; private LinearLayout root,bar; private TextView heading,status;
- private Look look; private String page; private boolean video,he,full,closed,visible,diagnosticPending,pageFailed;
+ private Look look; private String page; private String selected; private boolean video,he,full,closed,visible,diagnosticPending,pageFailed;
  private boolean seekHeld;private int pressed=-1,device,epoch,pressEpoch;private long downTime;private int holdRepeats;
  private String t(String en,String heb){return he?heb:en;}
  private final Runnable sample=new Runnable(){public void run(){if(visible&&!closed){sampleMedia();main.postDelayed(this,3000);}}};
@@ -31,7 +31,7 @@ public final class HostedPlayerActivity extends Activity {
  @Override public void onCreate(Bundle saved){
   setTheme(Look.activityTheme(this));super.onCreate(saved);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);
   page=getIntent().getStringExtra("page");video=getIntent().getBooleanExtra("video",false);
-  if(!HostedRoute.initial(page,video)){finish();return;}
+  if(!HostedRoute.initial(page,video)){finish();return;}selected=HostedMapping.selection(page);
   he=Boolean.TRUE.equals(new LegacyStore(this).app.UseHebrew());look=new Look(this);look.systemBars(this);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   // WebView/Chromium owns HTML media audio focus; do not compete with its focus
@@ -65,6 +65,7 @@ public final class HostedPlayerActivity extends Activity {
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
     String url=r.getUrl().toString();
     Diagnostics.hosted("request",url,r.getMethod(),r.isForMainFrame(),0,r.getRequestHeaders());
+    Diagnostics.hostedMapping(video,selected,url,Build.VERSION.SDK_INT>=24&&r.isRedirect(),0);
     if(r.isForMainFrame()&&!HostedRoute.providerPage(url))return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream(new byte[0]));
     return null; // WebView handles ordinary authorized requests; no replay or proxy.
    }
@@ -87,6 +88,7 @@ public final class HostedPlayerActivity extends Activity {
    }
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse response){
     Diagnostics.hosted("http-error",req.getUrl().toString(),req.getMethod(),req.isForMainFrame(),response.getStatusCode(),response.getResponseHeaders());
+    Diagnostics.hostedMapping(video,selected,req.getUrl().toString(),Build.VERSION.SDK_INT>=24&&req.isRedirect(),response.getStatusCode());
     if(req.isForMainFrame()){pageFailed=true;status.setText(t("HTTP ","HTTP ")+response.getStatusCode());}
    }
    @Override public void onReceivedSslError(WebView v,SslErrorHandler handler,SslError error){
@@ -107,30 +109,30 @@ public final class HostedPlayerActivity extends Activity {
   });
   web.requestFocus();
  }
- private void open(boolean retry){if(web==null)return;pageFailed=false;seenMedia.clear();lastState="";Diagnostics.hosted(retry?"retry":"open",page,"GET",true,0,null);web.loadUrl(page);}
+ private void open(boolean retry){if(web==null)return;pageFailed=false;seenMedia.clear();lastState="";Diagnostics.hosted(retry?"retry":"open",page,"GET",true,0,null);Diagnostics.hostedSelection(video,selected);web.loadUrl(page);}
  private boolean canScript(){return web!=null&&!closed&&HostedRoute.providerPage(web.getUrl())&&!pageFailed;}
  private final Set<String> seenMedia=new LinkedHashSet<>();private String lastState="";
  // Read accessible media elements and the browser's limited Resource Timing data.
  // No raw URI is persisted or exported. Cross-origin iframe contents are not accessed.
  private void sampleMedia(){
   if(!canScript())return;
-  web.evaluateJavascript("(function(){try{var m=document.querySelector('video,audio');var a=[];try{a=performance.getEntriesByType('resource').slice(-18).map(function(e){return {u:String(e.name).slice(0,4096),s:Number(e.responseStatus)||0}})}catch(e){}return JSON.stringify({u:m?String(m.currentSrc||m.src||'').slice(0,4096):'',ready:m?m.readyState:0,error:m&&m.error?m.error.code:0,paused:!m||m.paused,seek:!!(m&&m.seekable&&m.seekable.length),present:!!m,resources:a})}catch(e){return '{}'}})()",this::acceptSample);
+  web.evaluateJavascript("(function(){try{var m=document.querySelector('video,audio');var a=[];try{a=performance.getEntriesByType('resource').slice(-18).map(function(e){return {u:String(e.name).slice(0,4096),s:Number(e.responseStatus)||0,d:Number(e.duration)||0,t:Number(e.transferSize)||0,b:Number(e.encodedBodySize)||0}})}catch(e){}return JSON.stringify({u:m?String(m.currentSrc||m.src||'').slice(0,4096):'',ready:m?m.readyState:0,error:m&&m.error?m.error.code:0,paused:!m||m.paused,seek:!!(m&&m.seekable&&m.seekable.length),present:!!m,resources:a})}catch(e){return '{}'}})()",this::acceptSample);
  }
  private void acceptSample(String result){
   if(closed||result==null||result.length()>100000)return;
   try{
    Object decoded=new JSONTokener(result).nextValue();if(!(decoded instanceof String))return;JSONObject data=new JSONObject((String)decoded);
-   String u=data.optString("u");recordObserved("media-element",u,0);
-   JSONArray a=data.optJSONArray("resources");if(a!=null)for(int i=0;i<Math.min(18,a.length());i++){JSONObject e=a.optJSONObject(i);if(e!=null)recordObserved("resource-timing",e.optString("u"),e.optInt("s"));}
+   String u=data.optString("u");recordObserved("media-element",u,0,0,0,0);
+   JSONArray a=data.optJSONArray("resources");if(a!=null)for(int i=0;i<Math.min(18,a.length());i++){JSONObject e=a.optJSONObject(i);if(e!=null)recordObserved("resource-timing",e.optString("u"),e.optInt("s"),e.optLong("d"),e.optLong("t"),e.optLong("b"));}
    int ready=data.optInt("ready"),error=data.optInt("error");boolean paused=data.optBoolean("paused",true),seek=data.optBoolean("seek"),present=data.optBoolean("present");
    String state=ready+"/"+error+"/"+paused+"/"+seek+"/"+present;
    if(!state.equals(lastState)){lastState=state;Diagnostics.hostedState(present?"sample":"empty",ready,error,paused,seek);}
    if(present&&!pageFailed)status.setText(error!=0?t("Hosted • Media error","נגן מקורי • שגיאה"):paused?t("Hosted • Paused","נגן מקורי • מושהה"):ready<3?t("Hosted • Buffering","נגן מקורי • טוען"):t("Hosted • Playing","נגן מקורי • מנגן"));
   }catch(Exception ignored){}
  }
- private void recordObserved(String kind,String address,int code){
+ private void recordObserved(String kind,String address,int code,long duration,long transfer,long encoded){
   if(address==null||address.isEmpty()||address.length()>4096)return;
-  String fingerprint=Diagnostics.hostedFingerprint(kind,address,code);if(seenMedia.size()<128&&seenMedia.add(fingerprint))Diagnostics.hosted(kind,address,"GET",false,code,null);
+  String fingerprint=Diagnostics.hostedFingerprint(kind,address,code);if(seenMedia.size()<128&&seenMedia.add(fingerprint)){Diagnostics.hosted(kind,address,"GET",false,code,null);Diagnostics.hostedMapping(video,selected,address,false,code);if(kind.equals("resource-timing"))Diagnostics.hostedTiming(address,code,duration,transfer,encoded);}
  }
  private void toggle(){
   if(pageFailed){open(true);return;}if(!canScript()){Diagnostics.hostedState("key-unavailable",0,0,true,false);status.setText(t("Player not ready","הנגן אינו מוכן"));return;}
@@ -188,5 +190,5 @@ public final class HostedPlayerActivity extends Activity {
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);cancelPress();epoch++;layout();}
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused)cancelPress();else if(root!=null)layout();}
  private void closeWeb(){if(web==null)return;WebView v=web;web=null;if(custom!=null)hideCustom();frame.removeView(v);v.stopLoading();v.destroy();}
- @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);closeWeb();super.onDestroy();}
+ @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);closeWeb();selected=null;super.onDestroy();}
 }

@@ -144,6 +144,9 @@ public final class Journey extends Instrumentation {
   Method observed=type("com.shomer.kolh.nativeui.Diagnostics").getDeclaredMethod("hosted",String.class,String.class,String.class,boolean.class,int.class,Map.class);observed.setAccessible(true);
   observed.invoke(null,"request","https://stream-qa-01.kolhashiurim.com/live/qa-hidden-id/Playlist.m3u8?token=qa-hidden-token","GET",false,0,Collections.emptyMap());
   observed.invoke(null,"request","https://stream-qa-01.kolhashiurim.com.private-test.invalid/live/qa-hidden-id/Playlist.m3u8","GET",false,0,Collections.emptyMap());
+  Method map=type("com.shomer.kolh.nativeui.Diagnostics").getDeclaredMethod("hostedMapping",boolean.class,String.class,String.class,boolean.class,int.class);map.setAccessible(true);
+  map.invoke(null,true,"~khlqa-map-private.mp3","https://streaming.kolhalashon.com/Live/%7Ekhlqa-map-private.mp4/Playlist.m3u8?token=qa-hidden-token",false,200);
+
   key(KeyEvent.KEYCODE_F1);awaitText(home,"Export diagnostics");
   ContentValues values=new ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,"Kol-diagnostic-qa.txt");values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"text/plain");values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/KolDiagnosticQA");
   ContentResolver resolver=target.getContentResolver();
@@ -159,16 +162,17 @@ public final class Journey extends Instrumentation {
    String text="";long deadline=SystemClock.uptimeMillis()+5000;
    while(!text.startsWith("Kol Haloshon.debug")&&SystemClock.uptimeMillis()<deadline){sleep(150);text=readExport(resolver,uri);}
    check(text.contains("Native and hosted diagnostics")&&text.contains("metadata method=GetNewLiveAudioList2")&&text.contains("metadata method=GetLiveVideoListWithAccessCode2"),"saved UTF-8 report with audio/video metadata");
+   check(text.contains("hosted mapping format=video kind=m3u8")&&text.contains("relation=mp3-to-mp4 encoding=percent-escaped")&&text.contains("basename=Playlist.m3u8")&&!text.contains("qa-map-private"),"TXT contains verified correlation result, not raw ID");
    check(text.contains("host=stream-qa-01.kolhashiurim.com")&&!text.contains("qa-hidden-id")&&!text.contains("qa-hidden-token")&&!text.contains("private-test.invalid"),"export preserves provider hostname but not secret path/query or unrelated domain");
    check(text.contains("hosted stage=open")&&text.contains("path_category=phone-app-player")&&text.contains("hosted media state="),"hosted player diagnostics exported alongside native");
    check(text.contains("route format=audio")&&text.contains("route format=video")&&text.contains("stage=prepareAsync")&&text.contains("cache=not-used"),"saved route/stage/list evidence");
-   check(!text.contains("~khl1234")&&!text.contains("~khl4321")&&!text.contains("Synthetic video alias")&&!text.contains("Synthetic audio alias")&&!text.contains("qaAudio4321")&&!text.contains("qaVideo1234")&&!text.contains("FileID=")&&!text.contains("http://")&&!text.contains("https://"),"export omits identifiers, titles and full URLs");
+   check(!text.contains("~khl1234")&&!text.contains("~khl4321")&&!text.contains("Synthetic video alias")&&!text.contains("Synthetic audio alias")&&!text.contains("qaAudio4321")&&!text.contains("qaVideo1234")&&!text.contains("FileID=")&&!text.contains("https://streaming.kolhalashon.com/live/"),"export omits identifiers, titles and full URLs");
   }finally{resolver.delete(uri,null,null);}
   key(KeyEvent.KEYCODE_BACK);
  }
  String readExport(ContentResolver resolver,Uri uri)throws Exception{
   try(InputStream in=resolver.openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
-   byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>65536)throw new AssertionError("unbounded diagnostic report");}return out.toString("UTF-8");
+   byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>140000)throw new AssertionError("unbounded diagnostic report");}return out.toString("UTF-8");
   }
  }
  void checkWireBody()throws Exception{

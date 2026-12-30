@@ -99,9 +99,28 @@ public final class ProviderTest {
   Diagnostics.hosted("request","https://stream-qa-01.kolhashiurim.com/live/secret-id/Playlist.m3u8?token=secret-query","GET",false,0,requestHeaders);
   Diagnostics.hosted("resource-timing","https://edge.qa.kolhalashon.com/live/secret-id/part.ts","GET",false,200,null);
   Diagnostics.hosted("request","https://stream-qa-01.kolhashiurim.com.private-test.invalid/live/secret-id/part.ts","GET",false,0,null);
+  String alias="~khlQA-private-broadcast.mp3";
+  expect(HostedMapping.selection(HostedRoute.PAGE+"?FileID=%7EkhlQA-private-broadcast.mp3&Position=0&Live=true").equals(alias),"URL-decode selected field only in memory");
+  expect(HostedMapping.relation(alias,alias).equals("exact"),"exact correlation");
+  expect(HostedMapping.relation(alias,"~khlQA-private-broadcast.mp4").equals("mp3-to-mp4"),"mp3 to mp4 correlation");
+  expect(HostedMapping.relation(alias,"khlQA-private-broadcast.mp4").equals("strip-tilde-mp3-to-mp4"),"tilde and extension correlation");
+  expect(HostedMapping.relation(alias,"different-secret").equals("different"),"unmatched ID remains unclassified");
+  expect(HostedMapping.relation("aa-private-123-bb","123").equals("selected-substring-11-14"),"selected substring relation without raw ID");
+  expect(HostedMapping.relation("abc","prefix-abc-suffix").equals("stream-contains-selected-7-10"),"stream contains selected relation");
+  expect(HostedMapping.observation(true,alias,"https://streaming.kolhalashon.com/Live/%7EkhlQA-private-broadcast.mp4/Playlist.m3u8").contains("prefix=Live")&&HostedMapping.observation(true,alias,"https://streaming.kolhalashon.com/Live/%7EkhlQA-private-broadcast.mp4/Playlist.m3u8").contains("basename=Playlist.m3u8"),"exact known directory and playlist case");
+  expect(HostedMapping.observation(true,alias,"https://streaming.kolhalashon.com.evil.invalid/live/secret/Playlist.m3u8")==null,"refuse mapping on unrelated host");
+  Diagnostics.hostedSelection(true,alias);
+  Diagnostics.hostedMapping(true,alias,"https://streaming.kolhalashon.com/Live/%7EkhlQA-private-broadcast.mp4/Playlist.m3u8?token=private-xyz",true,0);
+  Diagnostics.hostedMapping(false,alias,"https://streaming.kolhalashon.com/LiveAudio/khlQA-private-broadcast.mp4/index.m3u8",false,200);
+  Map<String,String> contextHeaders=new LinkedHashMap<>();contextHeaders.put("Origin","https://api.kolhalashon.com");contextHeaders.put("Referer","https://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=qa-raw-secret");contextHeaders.put("User-Agent","Android PRIVATE-MODEL; wv Chrome/120.0.1.2");contextHeaders.put("Authorization","Bearer raw-token");
+  Diagnostics.hosted("request","https://streaming.kolhalashon.com/live/qa-hidden/Playlist.m3u8","GET",false,0,contextHeaders);
+  Diagnostics.hostedTiming("https://streaming.kolhalashon.com/live/qa-hidden/Playlist.m3u8",200,124,1000,950);
   String report=Diagnostics.report(30);
   expect(report.contains("Native and hosted diagnostics")&&report.contains("Android API: 30")&&report.contains("HTTP=403"),"combined header and status");
   expect(report.contains("host=www.kolhashiurim.com port=1935 path_category=live-audio")&&report.contains("native=MediaPlayer 1/-1004"),"fixed route category and integer callback code");
+  expect(report.contains("format=video kind=m3u8 prefix=Live")&&report.contains("relation=mp3-to-mp4 encoding=percent-escaped")&&report.contains("format=audio kind=m3u8 prefix=LiveAudio")&&report.contains("relation=strip-tilde-mp3-to-mp4"),"correlation export includes both formats, fixed case and encoding");
+  expect(report.contains("origin=https://api.kolhalashon.com")&&report.contains("referer=https://api.kolhalashon.com path=phone-app-player query=redacted")&&report.contains("agent=chromium-120.0.1.2-webview")&&report.contains("response_status=200 duration_ms=124 transfer_bytes=1000 encoded_bytes=950"),"safe header context and observed resource timing");
+  expect(!report.contains("QA-private-broadcast")&&!report.contains("qa-raw-secret")&&!report.contains("raw-token")&&!report.contains("PRIVATE-MODEL")&&!report.contains("private-xyz")&&!report.contains("qa-hidden"),"mapping and header context never contain raw private values");
   expect(report.contains("host=stream-qa-01.kolhashiurim.com")&&report.contains("host=edge.qa.kolhalashon.com"),"exact provider DNS hostnames retained");
   expect(report.contains("provider_endpoint stage=request protocol=https host=stream-qa-01.kolhashiurim.com port=default media=m3u8"),"exact provider endpoint summary");
   expect(!report.contains("private-test.invalid")&&!report.contains("secret-id")&&!report.contains("secret-query"),"unrelated domain and path/query remain redacted");
@@ -109,9 +128,9 @@ public final class ProviderTest {
   expect(report.contains("authorization")&&report.contains("cookie")&&report.contains("range=bytes=0-1024")&&report.contains("accept=video"),"safe request header metadata");
   expect(!report.contains("secret-cookie")&&!report.contains("private-device")&&!report.contains("secret-id")&&!report.contains("secret-path")&&!report.contains("secret-query")&&!report.contains("~khl5555")&&!report.contains("X-Private-Secret")&&!report.contains("private-header"),"hosted report excludes URL identifiers and private header values");
   expect(!report.contains("~khl9999")&&!report.contains("private-token")&&!report.contains("private-user.invalid")&&!report.contains("private-path")&&!report.contains("private-stage")&&!report.contains("private-reason"),"private inputs never exported");
-  for(int j=0;j<300;j++)Diagnostics.list(false,false,10,10,true);
+  for(int j=0;j<500;j++)Diagnostics.list(false,false,10,10,true);
   String bounded=Diagnostics.report(30);
-  expect(bounded.length()<65536&&bounded.split("list format=", -1).length==193&&!bounded.contains("HTTP=403"),"bounded ring evicts old session events");
+  expect(bounded.length()<140000&&bounded.split("list format=", -1).length==385&&!bounded.contains("HTTP=403"),"bounded ring evicts old session events");
   System.out.println("PASS "+checks+" synthetic provider contract checks (no network or playback)");
  }
 }

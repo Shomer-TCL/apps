@@ -50,20 +50,20 @@ test -f "$platform"
 curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar -o "$base/work/kxml2.jar"
 printf '%s  %s\n' f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2 "$base/work/kxml2.jar" | sha256sum -c
 mkdir "$base/work/host"
-javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/src/com/shomer/kolh/nativeui/Diagnostics.java" "$src/src/com/shomer/kolh/nativeui/HostedRoute.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
+javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/src/com/shomer/kolh/nativeui/Diagnostics.java" "$src/src/com/shomer/kolh/nativeui/HostedRoute.java" "$src/src/com/shomer/kolh/nativeui/HostedMapping.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
-grep -F 'PASS 94 synthetic provider contract checks' "$base/work/host-proof.txt"
+grep -F 'PASS 106 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
-# Reconstruct exact previously tested 2.63 unsigned payload; sign both with the same
-# ephemeral key below to validate the 263 -> 264 Android upgrade.
+# Reconstruct exact previously tested 2.64 unsigned payload; sign both with the same
+# ephemeral key below to validate the 264 -> 265 Android upgrade.
 oldsrc="$base/work/old-debug-source"
 git init -q "$oldsrc"
-git -C "$oldsrc" fetch --depth 1 https://github.com/Shomer-TCL/apps.git 6358d48a96c3c0c95c803deeba2a31a53e646a61
+git -C "$oldsrc" fetch --depth 1 https://github.com/Shomer-TCL/apps.git 2e8e0fc454223ebecde9da3416cbc2968dd3ea48
 git -C "$oldsrc" checkout -q --detach FETCH_HEAD
-test "$(git -C "$oldsrc" rev-parse HEAD)" = 6358d48a96c3c0c95c803deeba2a31a53e646a61
+test "$(git -C "$oldsrc" rev-parse HEAD)" = 2e8e0fc454223ebecde9da3416cbc2968dd3ea48
 bash "$oldsrc/mod kol haloshon/native/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/old-debug-build" "$base/work/apktool.jar"
-printf '%s  %s\n' 59a282e79ad8e3e02c783d9890d6e3d2e2767be4cd3609b0b55e17af85a559ee "$base/work/old-debug-build/native-unsigned.apk" | sha256sum -c
+printf '%s  %s\n' 0b111930b9c541f2fc4729e71e09997668765ccd6bdb92f8511b1dfe720595d8 "$base/work/old-debug-build/native-unsigned.apk" | sha256sum -c
 
 # Build the test-only instrumentation APK from its separate source; this is never exported.
 mkdir "$base/work/qa-classes" "$base/work/qa-dex"
@@ -190,14 +190,14 @@ printf '%s  %s\n' 5194c855c0cdcd03acf6672ca4dbd4c82aad383dbab7b70e08c4b9cadf6ed4
 "$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/old-debug-test.apk" "$base/old-debug-aligned.apk"
 "$bt/apksigner" verify "$base/old-debug-test.apk"
 "$ADB" install -g "$base/old-debug-test.apk"
-"$ADB" shell dumpsys package com.shomer.kolh.debug | grep -F 'versionCode=263'
+"$ADB" shell dumpsys package com.shomer.kolh.debug | grep -F 'versionCode=264'
 "$ADB" shell 'mkdir -p /data/data/com.shomer.kolh.debug/files /sdcard/Music/KolHalashon.debug /sdcard/Movies/KolHalashon.debug; echo debug-private > /data/data/com.shomer.kolh.debug/files/upgrade-sentinel; echo debug-public > /sdcard/Music/KolHalashon.debug/upgrade.txt; echo debug-public > /sdcard/Movies/KolHalashon.debug/upgrade.txt'
 uid_before=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh.debug | tr -d '\r')
 "$ADB" install -r -g "$base/native-test.apk"
-"$ADB" shell dumpsys package com.shomer.kolh.debug | grep -F 'versionCode=264'
+"$ADB" shell dumpsys package com.shomer.kolh.debug | grep -F 'versionCode=265'
 test "$uid_before" = "$("$ADB" shell stat -c %u /data/data/com.shomer.kolh.debug | tr -d '\r')"
 "$ADB" shell cat /data/data/com.shomer.kolh.debug/files/upgrade-sentinel | grep -Fx debug-private
-echo 'PASS: exact prior 2.63 to 2.64 update kept UID and private sentinel.'
+echo 'PASS: exact prior 2.64 to 2.65 update kept UID and private sentinel.'
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
 "$ADB" shell pm path com.shomer.kolh.debug | grep -F package:
 "$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon /data/data/com.shomer.kolh/files; echo stable-sentinel > /sdcard/Music/KolHalashon/stable.txt; echo stable-sentinel > /sdcard/Movies/KolHalashon/stable.txt; echo stable-private > /data/data/com.shomer.kolh/files/private-sentinel'
@@ -248,14 +248,14 @@ done
 fence
 echo "Debug diagnostic identity conversion: external provider diagnostics intentionally not repeated; guest remains fenced."
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.64-debug-unsigned-testing.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-2.65-debug-unsigned-testing.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-2.64-debug-unsigned-testing.apk'
+apk=out/'shomer-kol-native-2.65-debug-unsigned-testing.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.64','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'stable_reference_sha256':'5194c855c0cdcd03acf6672ca4dbd4c82aad383dbab7b70e08c4b9cadf6ed4b8','version_code':264,'legacy_identity_isolated':True,'hosted_debug_trial':True,'upgrade_from_263_verified':True,'old_debug_unsigned_sha256':'59a282e79ad8e3e02c783d9890d6e3d2e2767be4cd3609b0b55e17af85a559ee','legacy_audio_removed':True,'diagnostic_export_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':94,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; real provider server playback unverified; local HTML media fixture only'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'2.65','package':'com.shomer.kolh.debug','stable_side_by_side_verified':True,'stable_reference_sha256':'5194c855c0cdcd03acf6672ca4dbd4c82aad383dbab7b70e08c4b9cadf6ed4b8','version_code':265,'legacy_identity_isolated':True,'hosted_debug_trial':True,'upgrade_from_264_verified':True,'old_debug_unsigned_sha256':'0b111930b9c541f2fc4729e71e09997668765ccd6bdb92f8511b1dfe720595d8','legacy_audio_removed':True,'diagnostic_export_verified':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':106,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; real provider server playback unverified; local HTML media fixture only'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3

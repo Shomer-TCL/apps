@@ -4,10 +4,11 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 /** Process-local, bounded, typed native diagnostics. No raw request or response fields. */
 final class Diagnostics {
- private static final int LIMIT=192,MAX_LINE=300;
+ private static final int LIMIT=384,MAX_LINE=320;
  private static final ArrayDeque<String> events=new ArrayDeque<>();
  private static int dropped;
  private static final LinkedHashMap<String,Integer> observedRequests=new LinkedHashMap<>();
+ private static final Set<String> mappingSeen=new LinkedHashSet<>();
  private Diagnostics(){}
  static long now(){return System.nanoTime();}
  static long elapsed(long start){return start<=0?0:Math.max(0,Math.min(3600000L,(now()-start)/1000000L));}
@@ -71,7 +72,7 @@ final class Diagnostics {
    String q=u.getRawQuery();if(q!=null&&!q.isEmpty())query=Math.min(99,q.split("&",-1).length);
   }catch(Exception ignored){}
   String label=one(stage,"open","navigation","blocked-navigation","request","page-start","page-finish","http-error","network-error","ssl-error","media-element","resource-timing","renderer-gone","retry");
-  if(label.equals("open")||label.equals("retry"))observedRequests.clear();
+  if(label.equals("open")||label.equals("retry")){observedRequests.clear();mappingSeen.clear();}
   if(label.equals("request")){
    String signature=scheme+"|"+host+"|"+port+"|"+kind+"|"+mainFrame+"|"+depth+"|"+query;
    int count=observedRequests.containsKey(signature)?observedRequests.get(signature)+1:1;
@@ -83,11 +84,14 @@ final class Diagnostics {
   add("hosted stage="+label+" method="+one(method,"GET","POST","HEAD","OPTIONS")+" main="+mainFrame+" protocol="+scheme+" host="+host+" port="+port+" path_category="+kind+" path_pattern="+pattern+" path_depth="+depth+" query_fields="+query+" status="+(status>=100&&status<=599?status:"unknown"));
   if(headers!=null&&!headers.isEmpty()){
    SortedSet<String> names=new TreeSet<>();int hidden=0;
-   String range="none",content="none",accept="none",cache="none",challenge="none",server="none",length="none";
+   String range="none",content="none",accept="none",cache="none",challenge="none",server="none",length="none",origin="none",referer="none",ua="none";
    for(Map.Entry<String,String> h:headers.entrySet()){
     String n=h.getKey()==null?"":h.getKey().toLowerCase(Locale.ROOT),v=h.getValue()==null?"":h.getValue().toLowerCase(Locale.ROOT);
     if(Arrays.asList("accept","accept-encoding","accept-language","content-type","content-length","content-range","range","cache-control","user-agent","origin","referer","location","cookie","set-cookie","authorization","www-authenticate","connection","host","cf-mitigated","server","accept-ranges","transfer-encoding").contains(n)){names.add(n);}
     else {hidden++;continue;}
+    if(n.equals("origin"))origin=HostedMapping.providerOrigin(h.getValue());
+    if(n.equals("referer"))referer=HostedMapping.refererShape(h.getValue());
+    if(n.equals("user-agent"))ua=HostedMapping.agentFamily(h.getValue());
     if(n.equals("range")&&v.matches("bytes=[0-9]{0,15}-[0-9]{0,15}"))range=v;
     if(n.equals("content-type"))content=contentKind(v);
     if(n.equals("accept"))accept=contentKind(v);
@@ -98,12 +102,28 @@ final class Diagnostics {
    }
    add("hosted headers names="+joinNames(names)+" other_count="+Math.min(99,hidden)+" values_redacted=true");
    add("hosted header-types range="+range+" content="+content+" accept="+accept+" cache="+cache+" challenge="+challenge+" server="+server+" content_length="+length);
+   if(!origin.equals("none")||!referer.equals("none")||!ua.equals("none"))add("hosted header-context origin="+origin+" referer="+referer+" agent="+ua);
+
   }
  }
  private static String joinNames(Set<String> names){StringBuilder b=new StringBuilder();for(String n:names){if(b.length()!=0)b.append(',');b.append(n);}return b.toString();}
  private static String contentKind(String v){
   if(v.contains("mpegurl"))return "hls";if(v.contains("dash+xml"))return "dash";if(v.startsWith("video/"))return "video";if(v.startsWith("audio/"))return "audio";
   if(v.contains("text/html"))return "html";if(v.contains("application/json"))return "json";if(v.contains("application/javascript"))return "javascript";if(v.contains("*/*"))return "any";if(v.contains("application/octet-stream"))return "binary";return "other";
+ }
+ static void hostedSelection(boolean video,String selected){
+  add("hosted selection format="+format(video)+" selected_shape="+HostedMapping.shape(selected)+" selected_length="+(selected==null?0:Math.min(1024,selected.length())));
+ }
+ static synchronized void hostedMapping(boolean video,String selected,String address,boolean redirect,int status){
+  String observation=HostedMapping.observation(video,selected,address);if(observation==null)return;
+  String key=observation+" redirect="+redirect+" status="+(status>=100&&status<=599?status:"unknown");
+  if(mappingSeen.size()<128&&mappingSeen.add(key))add("hosted mapping "+key);
+ }
+ static void hostedTiming(String address,int status,long duration,long transferred,long encoded){
+  try{URI u=new URI(address);String h=hostedHost(u.getHost()),kind=mediaKind(u.getRawPath());
+   if(!HostedMapping.provider(h)||!Arrays.asList("m3u8","mpd","ts","m4s","mp3","mp4","aac","m4a").contains(kind))return;
+   add("hosted timing host="+h+" kind="+kind+" response_status="+(status>=100&&status<=599?status:"unavailable")+" duration_ms="+Math.max(0,Math.min(3600000,duration))+" transfer_bytes="+Math.max(0,Math.min(1000000000,transferred))+" encoded_bytes="+Math.max(0,Math.min(1000000000,encoded)));
+  }catch(Exception ignored){}
  }
  static String hostedFingerprint(String stage,String address,int status){
   try{URI u=new URI(address);return stage+"|"+one(u.getScheme(),"http","https","rtsp","blob","data")+"|"+hostedHost(u.getHost())+"|"+mediaKind(u.getRawPath())+"|"+status;}catch(Exception ignored){return stage+"|other";}
@@ -113,7 +133,7 @@ final class Diagnostics {
   add("hosted media state="+one(state,"sample","empty","key-play","key-pause","key-seek","key-unavailable","error","blocked","fullscreen","rotation","retry")+" ready="+Math.max(0,Math.min(4,ready))+" error="+Math.max(0,Math.min(4,error))+" paused="+paused+" seekable="+seekable);
  }
  static synchronized String report(int api){
-  StringBuilder out=new StringBuilder("Kol Haloshon.debug 2.64 (264)\nNative and hosted diagnostics; observed WebView metadata only, not a full network trace.\nUTC generated: ").append(utc()).append("\nAndroid API: ").append(api>0&&api<1000?api:0).append("\nCurrent process session only; maximum ").append(LIMIT).append(" events; older events discarded: ").append(dropped).append("\nExact provider DNS hostnames retained; unrelated hosts, broadcast identifiers, full URLs, private header values, cookies, access codes and credentials excluded.\n\n");
+  StringBuilder out=new StringBuilder("Kol Haloshon.debug 2.65 (265)\nNative and hosted diagnostics; observed WebView metadata only, not a full network trace.\nUTC generated: ").append(utc()).append("\nAndroid API: ").append(api>0&&api<1000?api:0).append("\nCurrent process session only; maximum ").append(LIMIT).append(" events; older events discarded: ").append(dropped).append("\nExact provider DNS hostnames and safe ID relationships retained; unrelated hosts, raw broadcast IDs, full stream URLs, private header values, cookies, access codes and credentials excluded.\n\n");
   for(String e:events)out.append(e).append('\n');return out.toString();
  }
 }

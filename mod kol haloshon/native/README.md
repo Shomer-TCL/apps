@@ -207,3 +207,16 @@ This narrow debug update preserves the working 2.63 player and records the exact
 observed DNS hostname under kolhalashon.com, kolhashiurim.com, or kolhl.com,
 including subdomains. Unrelated hosts and private path/query/header values
 remain redacted. No request is made merely to identify the hostname.
+
+### Debug 2.65: stream-ID relationship and header context
+The preceding physical trace established streaming.kolhalashon.com HTTPS HLS
+for live video. This debug-only diagnostic enhancement compares the selected
+broadcast ID with the observed stream path locally. It reports known transform
+relationships, encoding, identifier shape and length, exact known directory and
+playlist filename case, and separate audio/video labels. It also reports provider
+Origin/Referer origin and safe path categories, Chromium version, observable
+redirect flags, resource timings and visible status codes. No raw broadcast IDs,
+unknown path segments, URL query values, cookies, credentials, signed tokens or
+private header values are exported. The report is bounded to 384 events. The
+working hosted and native playback paths remain unchanged; no extra requests
+are made solely for telemetry.
