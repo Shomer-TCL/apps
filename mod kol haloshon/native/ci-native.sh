@@ -170,11 +170,9 @@ for f in native qa; do
 done
 sha256sum "$base/work/build/native-unsigned.apk" "$base/native-aligned.apk" "$base/native-test.apk" > "$base/before-test.sha256"
 fence
-# Verify the exact previously signed, isolated 2.59 release before installing it
-# alongside the fresh production candidate. No user handset or previous data is changed.
-curl -fL --retry 2 --max-time 60 https://github.com/Shomer-TCL/releases/releases/download/com.shomer.kolh.debug-2.59/shomer-kol-haloshon.debug-2.59.apk -o "$base/debug-reference.apk"
-printf '%s  %s\n' e71578497be9d6233d49dc55b4ac2bfcdeb411469472c9e32ce3173544ba82ed "$base/debug-reference.apk" | sha256sum -c -
-"$bt/apksigner" verify --print-certs "$base/debug-reference.apk" | grep -F '10e9ff9c5eab7e2a12b56eb0a92a012848c3e1953c7ae1a9941cdde2809e3eda'
+# Use exact signed debug while available, else reconstruct a pinned source
+# fixture using the same disposable test signing key. Never publish it.
+bash "$src/qa/debug-reference.sh" "$base" "$base/work/original.apk" "$platform" "$bt" "$base/work/apktool.jar" "$base/local-test.jks" https://github.com/Shomer-TCL/apps.git
 "$ADB" install -g "$base/debug-reference.apk"
 "$ADB" install -g "$base/native-test.apk"
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
