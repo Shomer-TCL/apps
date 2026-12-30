@@ -63,7 +63,7 @@ public final class HomeActivity extends Activity {
         if(curr()==s)render();s.future=io.submit(()->{
             try{List<Row> result=work.call();main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=result;
                 if(result.isEmpty())s.rows=new ArrayList<>(Collections.singletonList(row("empty",t("No items found","לא נמצאו פריטים"),t("Retry or go back","נסה שוב או חזור"),s.refresh)));if(curr()==s)render();
-            });}catch(Exception e){main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),t("Check connection • Retry","בדוק חיבור • נסה שוב"),s.refresh)));if(curr()==s)render();});}
+            });}catch(Exception e){main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Retry","נסה שוב"):t("Check connection • Retry","בדוק חיבור • נסה שוב")),s.refresh)));if(curr()==s)render();});}
         });
     }
     private final class Adapter extends BaseAdapter{
@@ -151,7 +151,16 @@ public final class HomeActivity extends Activity {
     }
     private void browse(int parent,String path,String desc,String title,int level){
         Screen s=new Screen("folders",title);s.filter=true;s.subtitle=desc;s.refresh=()->{boolean video=videoOnly;boolean lang=he;load(s,()->{
-            List<Row> rows=new ArrayList<>();for(FolderData f:provider.folders(parent,path,desc,video,lang)){
+            List<Row> rows=new ArrayList<>();List<FolderData> folders;
+            try{folders=provider.folders(parent,path,desc,video,lang);}catch(Exception error){
+                folders=catalog.folders(parent,path,desc,video,lang);if(folders.isEmpty())throw error;
+                rows.add(row("cached",t("Saved folder catalog","מאגר תיקיות שמור"),t("Online list unavailable • Retry","הרשימה המקוונת אינה זמינה • נסה שוב"),s.refresh));
+            }
+            if(folders.isEmpty()){
+                folders=catalog.folders(parent,path,desc,video,lang);
+                if(!folders.isEmpty())rows.add(row("cached",t("Saved folder catalog","מאגר תיקיות שמור"),t("Online list empty • Retry","הרשימה המקוונת ריקה • נסה שוב"),s.refresh));
+            }
+            for(FolderData f:folders){
                 String name=Provider.folderName(f,lang);boolean leaf=Boolean.TRUE.equals(f.TreeEdge);
                 int count=video?f.NumberOfLeavesVideo:f.NumberOfLeaves;
                 Row r=row("f:"+f.Path,name,leaf?count+" "+t("shiurim","שיעורים"):t("Folder","תיקייה"),()->openFolder(f,level+1));
@@ -240,6 +249,7 @@ public final class HomeActivity extends Activity {
         s.rows.add(row("format",t("Format","סוג"),liveVideo?t("Video","וידאו"):t("Audio","אודיו"),()->{liveVideo=!liveVideo;liveMenuRows(s);render();}));
         s.rows.add(row("mode",t("Mode","מצב"),liveReplay?t("Archive / Replay","מאגר"):t("Live now","חיים"),()->{liveReplay=!liveReplay;liveMenuRows(s);render();}));
         s.rows.add(row("select",t("Select shiur","בחר שיעור"),"",this::liveList));
+        if(!liveReplay)s.rows.add(row("transport",t("Live connection","חיבור חי"),liveHls()?t("HTTP streaming","הזרמת HTTP"):t("Legacy RTSP","RTSP ישן"),()->{getSharedPreferences("ShomerNative",0).edit().putBoolean("liveHls",!liveHls()).apply();liveMenuRows(s);render();}));
     }
     private void liveList(){
         boolean v=liveVideo,replay=liveReplay,lang=he;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
@@ -307,7 +317,8 @@ public final class HomeActivity extends Activity {
             catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(cancelled.get()?t("Cancelled","בוטל"):t("Download failed","ההורדה נכשלה"));}});}});
     }
     private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,store.app.UseLocalMediaPlayer(),false),uri->launch(uri,f.FileName,title,name,video,false,false));}
-    private void playLive(Provider.Live x,String code){Screen s=curr();busy(s,()->provider.liveUri(x,code),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false));}
+    private boolean liveHls(){return getSharedPreferences("ShomerNative",0).getBoolean("liveHls",true);}
+    private void playLive(Provider.Live x,String code){Screen s=curr();boolean hls=liveHls();busy(s,()->provider.liveUri(x,code,hls),uri->launch(uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false));}
     private void playLocal(File f,boolean video){try{if(!LegacyStore.localFile(f))throw new IOException();String n=f.getName(),title=n.lastIndexOf('.')>0?n.substring(0,n.lastIndexOf('.')):n;launch(f.getAbsolutePath(),n,title,f.getParentFile().getName(),video,false,true);}catch(Exception e){notice(t("File not available","הקובץ אינו זמין"));}}
     private void launch(String uri,String id,String title,String name,boolean video,boolean live,boolean local){
         Intent p=new Intent(this,PlayerActivity.class);p.putExtra("source",uri);p.putExtra("key",id);p.putExtra("title",title);p.putExtra("subtitle",name);p.putExtra("video",video);p.putExtra("live",live);p.putExtra("local",local);startActivity(p);
@@ -329,7 +340,7 @@ public final class HomeActivity extends Activity {
         for(int i=0;i<3;i++){final int mode=i;s.rows.add(row("theme"+i,(selected==i?"✓  ":"○  ")+names[i],"",()->{getSharedPreferences("ShomerNative",0).edit().putInt("theme",mode).apply();pop();settingsRows(parent);}));}push(s);}
     private void uiLanguage(Screen parent){Screen s=new Screen("uilang",t("Interface language","שפת ממשק"));String[] tags={"A","H","E"},names={t("Automatic","אוטומטי"),"עברית","English"};String selected=store.app.getLanguageSetting();
         for(int i=0;i<3;i++){final String tag=tags[i];s.rows.add(row(tag,(selected.equals(tag)?"✓  ":"○  ")+names[i],"",()->{store.app.setLanguage(tag);home();settings();}));}push(s);}
-    private void maybeCatalog(){if(closed||catalogChecked||!online()||!active)return;catalogChecked=true;io.execute(()->{try{Catalog.Update update=catalog.check();main.post(()->{if(!closed&&update!=null){availableUpdate=update;if(active&&curr()!=null&&curr().key.equals("home"))offerCatalog(update);}});}catch(Exception ignored){}});}
+    private void maybeCatalog(){if(closed||catalogChecked||!online()||!active)return;catalogChecked=true;io.execute(()->{try{Catalog.Update update=catalog.check();main.post(()->{if(!closed&&update!=null){availableUpdate=update;if(active&&curr()!=null&&curr().key.equals("home"))offerCatalog(update);}});}catch(Exception ignored){main.post(()->catalogChecked=false);}});}
     private void checkCatalog(Screen s){if(availableUpdate!=null){offerCatalog(availableUpdate);return;}busy(s,()->catalog.check(),update->{if(update==null)notice(t("Catalog is up to date","המאגר מעודכן"));else{availableUpdate=update;offerCatalog(update);}});}
     private void offerCatalog(Catalog.Update u){confirm(t("Catalog update available","עדכון המאגר זמין"),(u.bytes>0?String.format(Locale.ROOT,"%.1f MB",u.bytes/1048576.0):"")+" "+t("Download new folder catalog?","להוריד את רשימת התיקיות?"),()->updateCatalog(u));}
     private void updateCatalog(Catalog.Update u){

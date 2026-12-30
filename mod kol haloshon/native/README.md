@@ -108,3 +108,15 @@ changes. Public downloads are isolated under Music/Movies/KolHalashon.debug. The
 its personal data are not upgraded or modified. QA installs both packages side by side in a fenced
 guest and verifies separate download paths. No general browser or provider behavior changes.
 Synthetic QA alone cannot validate actual provider compatibility; release_ready remains false.
+
+
+## Debug 2.55 physical-feedback changes
+Seven owner handset screenshots showed category folder errors, live RTSP playback failure,
+clipped player text and unavailable live replay. The original stable source has exact ordered
+SOAP fields, legacy HLS alternative, GET-based catalog check and a persistent folder tree.
+This build preserves those contracts, adds explicit stale-catalog fallback for exact folder
+paths including legacy ParashatHashavuaDir and MoadeyShanaDir, fixes header provenance,
+and provides HTTP streaming and RTSP selection. The remote service may still reject a request;
+the cloud network returned 403 to live metadata requests and a Cloudflare challenge for catalog
+metadata. No live media was retrieved, no challenge was bypassed, and physical provider parity
+is not established. This remains temporary separated debug-only QA.

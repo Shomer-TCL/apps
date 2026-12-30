@@ -39,6 +39,7 @@ public final class Journey extends Instrumentation {
   target.getSharedPreferences("KhlPrefsFile",0).edit().putString("language","E").commit();
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
   injectProvider(home);
+  checkCatalogFallback(home);checkWireBody();
   expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
   key(KeyEvent.KEYCODE_F1);choose(home,"Theme");choose(home,"Shomer Dark");check(pageColor(home)==0xff0b0e13,"dark Shomer palette");choose(home,"Theme");choose(home,"Shomer Light");check(pageColor(home)==0xffe2ecf7,"light Shomer palette");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
@@ -53,7 +54,31 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int before=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(800);int after=snapshotPosition();check(after>=before+18000,"physical +25 seconds seek");
   key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
   ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
-  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Player options")&&!textExists(player,"Synthetic video"),"up hides controls");key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1500);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"down rotates video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");key(KeyEvent.KEYCODE_BACK);sleep(400);
+  choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Player options")&&!textExists(player,"Synthetic video"),"up hides controls");key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1500);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"down rotates video");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(1200);check(player.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,"down restores orientation");key(KeyEvent.KEYCODE_BACK);sleep(400);
+ }
+ void checkWireBody()throws Exception{
+  Class<?> provider=type("com.shomer.kolh.nativeui.Provider");Method body=provider.getDeclaredMethod("wireBody",String.class,Map.class);body.setAccessible(true);
+  Map<String,String> args=new LinkedHashMap<>();args.put("TopicName","test & value");args.put("IncludeFiles","1");args.put("ExactMatch","0");args.put("UseHebrew","0");args.put("SearchLanguage","ALL");
+  String encoded=new String((byte[])body.invoke(null,"SearchTopic",args),"UTF-8");
+  check(encoded.contains("http://kol.kolhl.com/")&&encoded.contains("test &amp; value"),"legacy SOAP encoder escaped request");
+  check(encoded.indexOf("TopicName")<encoded.indexOf("IncludeFiles")&&encoded.indexOf("ExactMatch")<encoded.indexOf("UseHebrew")&&encoded.indexOf("UseHebrew")<encoded.indexOf("SearchLanguage"),"legacy SOAP encoded exact field order");
+  // Export only fixed, harmless synthetic metadata query bytes for the host diagnostic.
+  String[][] operations={{"GetFolderChildrenList","ParentID","0","OnlyVideo","0"},{"SearchTopic","TopicName","test","IncludeFiles","0","ExactMatch","0","UseHebrew","0","SearchLanguage","ALL"},{"SearchParasha","UseHebrew","0","SearchLanguage","ALL"},{"GetLiveVideoListWithAccessCode2","Hozrim","1","English","1"}};
+  for(String[] operation:operations){
+   Map<String,String> values=new LinkedHashMap<>();for(int i=1;i<operation.length;i+=2)values.put(operation[i],operation[i+1]);
+   byte[] bytes=(byte[])body.invoke(null,operation[0],values);
+   try(FileOutputStream out=new FileOutputStream(new File(target.getFilesDir(),"wire-"+operation[0]+".xml"))){out.write(bytes);}
+  }
+ }
+ void checkCatalogFallback(Activity a)throws Exception{
+  Field field=a.getClass().getDeclaredField("catalog");field.setAccessible(true);Object catalog=field.get(a);
+  Method list=catalog.getClass().getDeclaredMethod("folders",int.class,String.class,String.class,boolean.class,boolean.class);list.setAccessible(true);
+  List<?> parasha=(List<?>)list.invoke(catalog,0,"Hebrew|ParashatHashavuaDir","",false,false);
+  List<?> moadim=(List<?>)list.invoke(catalog,0,"Hebrew|MoadeyShanaDir","",false,false);
+  check(parasha.size()==5,"actual bundled Parasha catalog fallback");
+  check(moadim.size()>10,"actual bundled Moadim catalog fallback");
+  List<?> moved=(List<?>)list.invoke(catalog,0,"Hebrew|HTnc|ParashatHashavuaDir","",false,false);
+  check(moved.size()==parasha.size(),"source-supported moved category fallback");
  }
  // Test-only reflection injects a synthetic transport into the actual production Activity.
  // No endpoint override, fixture switch, or test component is packaged in the released APK.

@@ -36,8 +36,8 @@ public final class PlayerActivity extends Activity {
     private void createView(){
         if(expected==null)return;screenEpoch++;pressed=-1;PlaybackService.attachSurface(surfaceToken,null);attached=null;surfaceToken=SystemClock.elapsedRealtimeNanos();final long token=surfaceToken;
         look=new Look(this);look.systemBars(this);LinearLayout root=look.vertical();root.setFocusableInTouchMode(true);
-        title=look.label(expected.title,18,look.text,true);title.setPadding(look.dp(12),look.dp(8),look.dp(12),look.dp(4));title.setMaxLines(2);
-        sub=look.label(expected.subtitle,13,look.secondary,false);sub.setPadding(look.dp(12),0,look.dp(12),look.dp(6));sub.setMaxLines(2);
+        title=look.label(expected.title,15,look.text,true);title.setPadding(look.dp(8),look.dp(4),look.dp(8),look.dp(2));title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sub=look.label(expected.subtitle,11,look.secondary,false);sub.setPadding(look.dp(8),0,look.dp(8),look.dp(3));sub.setMaxLines(1);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if(expected.video){
             root.addView(title);root.addView(sub);
             surface=new SurfaceView(this);surface.setFocusable(false);surface.getHolder().addCallback(new SurfaceHolder.Callback(){
@@ -45,20 +45,20 @@ public final class PlayerActivity extends Activity {
                 public void surfaceChanged(SurfaceHolder h,int f,int w,int hgt){if(surfaceToken==token){attached=h;PlaybackService.attachSurface(token,h);}}
                 public void surfaceDestroyed(SurfaceHolder h){if(surfaceToken==token)attached=null;PlaybackService.attachSurface(token,null);}
             });
-            videoFrame=new FrameLayout(this);videoFrame.setBackgroundColor(Color.BLACK);FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);videoFrame.addView(surface,vp);root.addView(videoFrame,new LinearLayout.LayoutParams(-1,0,1));root.setBackgroundColor(Color.BLACK);
+            videoFrame=new FrameLayout(this);videoFrame.setBackgroundColor(Color.BLACK);FrameLayout.LayoutParams vp=new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER);videoFrame.addView(surface,vp);root.addView(videoFrame,new LinearLayout.LayoutParams(-1,0,1));root.setBackgroundColor(look.page);
         }else{
             TextView glyph=look.label("♫",38,look.accent,true);glyph.setGravity(Gravity.CENTER);glyph.setContentDescription(t("Audio","אודיו"));root.addView(glyph,new LinearLayout.LayoutParams(-1,0,1));root.addView(title);root.addView(sub);
         }
-        controls=look.vertical();controls.setPadding(look.dp(12),look.dp(6),look.dp(12),look.dp(8));
-        state=look.label("",14,look.accent,true);state.setGravity(Gravity.CENTER);controls.addView(state,new LinearLayout.LayoutParams(-1,look.dp(26)));
+        controls=look.vertical();controls.setPadding(look.dp(6),look.dp(3),look.dp(6),look.dp(3));
+        state=look.label("",12,look.accent,true);state.setGravity(Gravity.CENTER);state.setMaxLines(2);controls.addView(state,new LinearLayout.LayoutParams(-1,-2));
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setFocusable(false);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(look.accent));progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(look.secondary));controls.addView(progress,new LinearLayout.LayoutParams(-1,look.dp(12)));
-        times=look.label("",13,look.text,false);times.setGravity(Gravity.CENTER);controls.addView(times,new LinearLayout.LayoutParams(-1,look.dp(22)));
+        times=look.label("",12,look.text,false);times.setGravity(Gravity.CENTER);controls.addView(times,new LinearLayout.LayoutParams(-1,-2));
         help=look.label("",12,look.secondary,false);help.setGravity(Gravity.CENTER);help.setMaxLines(2);controls.addView(help,new LinearLayout.LayoutParams(-1,-2));
         root.addView(controls);
         LinearLayout bar=look.horizontal();bar.setBackgroundColor(look.bar);bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        bar.addView(look.soft(t("Options","אפשרויות"),this::options),new LinearLayout.LayoutParams(0,look.dp(32),1));
-        bar.addView(look.soft(t("OK","נגן"),()->act("toggle",0)),new LinearLayout.LayoutParams(0,look.dp(32),1));
-        bar.addView(look.soft(t("Back","חזור"),this::exitPlayer),new LinearLayout.LayoutParams(0,look.dp(32),1));root.addView(bar);
+        bar.addView(look.soft(t("Options","אפשרויות"),this::options),new LinearLayout.LayoutParams(0,look.dp(28),1));
+        bar.addView(look.soft(t("OK","נגן"),()->act("toggle",0)),new LinearLayout.LayoutParams(0,look.dp(28),1));
+        bar.addView(look.soft(t("Back","חזור"),this::exitPlayer),new LinearLayout.LayoutParams(0,look.dp(28),1));root.addView(bar);
         if(expected.video&&full){title.setVisibility(View.GONE);sub.setVisibility(View.GONE);controls.setVisibility(View.GONE);bar.setVisibility(View.GONE);getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }else{getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);look.systemBars(this);}

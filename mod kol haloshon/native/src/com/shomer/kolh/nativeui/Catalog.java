@@ -5,6 +5,8 @@ import android.database.sqlite.SQLiteDatabase;
 import android.util.AtomicFile;
 import java.io.*;
 import java.net.*;
+import java.util.*;
+import com.khl.kiosk.FolderData;
 
 final class Catalog {
  static final String NAME="AndroidKhlDb.sqlite", ROUTE=Provider.API+"iPhone/AndroidKhlDb.sqlite";
@@ -21,11 +23,52 @@ final class Catalog {
   try(InputStream in=context.getAssets().open("AndroidKhlDb.mp3")){copy(in,tmp,null);validate(tmp);publish(tmp);}finally{tmp.delete();}
  }
  static final class Update {final long date,bytes;Update(long d,long b){date=d;bytes=b;}}
- synchronized Update check()throws Exception{installIfMissing();HttpURLConnection c=Provider.connection(ROUTE);try{
-  c.setRequestMethod("HEAD");int status=c.getResponseCode();if(status!=200)throw new IOException("catalog check unavailable");
-  long date=c.getLastModified(),size=c.getContentLength();if(date>0&&date-destination.lastModified()>86400000L)return new Update(date,size);
-  return null;
- }finally{c.disconnect();}}
+ // The bundled database does not have a trustworthy server Last-Modified timestamp.
+ // Its first install mtime is today, not the archive version. Persist only verified remote identity.
+ synchronized Update check()throws Exception{
+  installIfMissing();HttpURLConnection c=Provider.connection(ROUTE);
+  try{
+   // Match the original GET-based check; headers only, close before reading the body.
+   c.setRequestMethod("GET");int status=c.getResponseCode();
+   if(status!=200)throw new IOException("Catalog HTTP "+status);
+   String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Invalid catalog response");
+   long date=c.getLastModified(),size=c.getContentLength();
+   long fetched=context.getSharedPreferences("ShomerCatalog",0).getLong("remoteDate",0);
+   if(fetched==0||date==0||date>fetched||(size>0&&size!=destination.length()))return new Update(date,size);
+   return null;
+  }finally{c.disconnect();}
+ }
+ // This is a metadata-only, read-only fallback to the exact bundled or updated catalog.
+ // Do not infer files or access authorization; actual files still require a provider response.
+ synchronized List<FolderData> folders(int id,String path,String desc,boolean video,boolean he)throws Exception{
+  installIfMissing();
+  try(SQLiteDatabase db=SQLiteDatabase.openDatabase(destination.getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY)){
+   int parent=id;
+   if(path!=null&&!path.isEmpty()){
+    try(Cursor c=db.rawQuery("SELECT ZTREEID FROM ZFOLDERTREE WHERE ZPATH = ? COLLATE NOCASE LIMIT 2",new String[]{path})){
+     if(c.moveToFirst()){parent=c.getInt(0);if(c.moveToNext())throw new IOException("Ambiguous catalog path");}
+     else{
+      // These exact legacy category roots moved in the online tree. Resolve only the known
+      // category and content-language scope from the bundled catalog, not by display text.
+      String[] parts=path.split("\\|");String leaf=parts[parts.length-1];String language=parts[0];
+      if(parts.length<2||!(leaf.equalsIgnoreCase("MoadeyShanaDir")||leaf.equalsIgnoreCase("ParashatHashavuaDir")))return Collections.emptyList();
+      try(Cursor root=db.rawQuery("SELECT ZTREEID FROM ZFOLDERTREE WHERE ZPATH = ? COLLATE NOCASE LIMIT 2",new String[]{language+"|"+leaf})){
+       if(!root.moveToFirst())return Collections.emptyList();parent=root.getInt(0);if(root.moveToNext())throw new IOException("Ambiguous category");
+      }
+     }
+    }
+   }
+   List<FolderData> out=new ArrayList<>();
+   try(Cursor c=db.rawQuery("SELECT ZTREEID,ZPARENTID,ZPATH,ZPROMPT,ZPROMPTDESC,ZPROMPTDESCENGLISH,ZTREEEDGE,ZVIDEO,ZAUDIO,ZNUMBEROFLEAVES,ZNUMBEROFLEAVESVIDEO,ZORDER,ZISLINK FROM ZFOLDERTREE WHERE ZPARENTID=?"+(video?" AND ZVIDEO=1":"")+" ORDER BY ZORDER,ZTREEID",new String[]{String.valueOf(parent)})){
+    while(c.moveToNext()){
+     FolderData f=new FolderData();f.TreeID=c.getInt(0);f.ParentID=c.getInt(1);f.Path=c.getString(2);f.Prompt=c.getString(3);f.PromptDesc=c.getString(4);f.PromptDescEnglish=c.getString(5);
+     f.TreeEdge=c.getInt(6)!=0;f.Video=c.getInt(7)!=0;f.Audio=c.getInt(8)!=0;f.NumberOfLeaves=c.getInt(9);f.NumberOfLeavesVideo=c.getInt(10);f.Order=c.getInt(11);f.IsLink=c.getInt(12)!=0;f.PathDesc=Provider.appendPath(desc,Provider.folderName(f,he));
+     if(f.Path!=null&&!f.Path.isEmpty())out.add(f);
+    }
+   }
+   return out;
+  }
+ }
  interface Progress {boolean canceled();void written(long b);}
  synchronized void update(Update update, Progress progress)throws Exception{
   File tmp=File.createTempFile("catalog-download-", ".sqlite",destination.getParentFile());
@@ -37,6 +80,7 @@ final class Catalog {
    if(update.bytes>0&&tmp.length()!=update.bytes)throw new IOException("incomplete catalog");
    validate(tmp);if(progress.canceled())throw new InterruptedIOException("cancelled");publish(tmp);
    if(update.date>0)destination.setLastModified(update.date);
+   context.getSharedPreferences("ShomerCatalog",0).edit().putLong("remoteDate",update.date).commit();
   }finally{c.disconnect();tmp.delete();}
  }
  private static void copy(InputStream input,File out,Progress p)throws IOException{

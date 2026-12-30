@@ -10,6 +10,7 @@ import java.util.*;
 final class Provider {
     static final String API="http://api.kolhalashon.com/";
     static final String SOAP=API+"WebSrv/iPhoneServices.asmx";
+    static final String SOAP_PATH="/WebSrv/iPhoneServices.asmx";
     static final String NAMESPACE="http://kol.kolhl.com/";
     private static final Charset UTF8=Charset.forName("UTF-8");
     private static final Set<String> HOSTS=new HashSet<>(Arrays.asList("api.kolhalashon.com","www.kolhalashon.com","kolhalashon.com","www.kolhashiurim.com","kolhashiurim.com","mp4.kolhashiurim.com"));
@@ -43,7 +44,7 @@ final class Provider {
                 if(n.equals("fault"))throw new IOException("provider service returned an error");
                 if(!f.children){
                     if(!stack.isEmpty()){Frame parent=stack.peek();parent.fields.put(n,s);}
-                    if(s.contains(";")&&s.split(";",-1).length>=2)r.live.add(s);
+                    if(n.equals("string")&&s.contains(";")&&s.split(";",-1).length>=2)r.live.add(s);
                 }else{
                     if(!f.fields.isEmpty()){
                         Record record=new Record(f.name,f.fields);
@@ -85,18 +86,45 @@ final class Provider {
     Response soap(String method,Map<String,String> args)throws Exception{
         if(transport!=null){if(!METHODS.contains(method))throw new IOException("unsupported operation");return transport.call(method,args);}
         if(!METHODS.contains(method))throw new IOException("unsupported operation");
-        StringBuilder b=new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><").append(method).append(" xmlns=\"").append(NAMESPACE).append("\">");
-        for(Map.Entry<String,String> a:args.entrySet())b.append('<').append(a.getKey()).append('>').append(xml(a.getValue())).append("</").append(a.getKey()).append('>');
-        b.append("</").append(method).append("></soap:Body></soap:Envelope>");
-        byte[] bytes=b.toString().getBytes(UTF8);
-        HttpURLConnection c=connection(SOAP);
+        byte[] bytes=wireBody(method,args);
+        String route=SOAP;
+        for(int redirects=0;redirects<2;redirects++){
+        HttpURLConnection c=connection(route);
         try{
-            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml; charset=utf-8");
-            c.setRequestProperty("SOAPAction","\""+NAMESPACE+method+"\"");c.setFixedLengthStreamingMode(bytes.length);
+            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","text/xml");
+            c.setRequestProperty("SOAPAction",NAMESPACE+method);c.setRequestProperty("User-Agent","kSOAP/2.0");c.setRequestProperty("Connection","close");c.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream out=c.getOutputStream()){out.write(bytes);}
-            if(c.getResponseCode()!=200)throw new IOException("provider service unavailable");
+            int status=c.getResponseCode();
+            if(status>=300&&status<400&&redirects==0){
+                String location=c.getHeaderField("Location");
+                if(location!=null){
+                    URL next=new URL(new URL(route),location);
+                    if(next.getProtocol().equals("https")&&next.getHost().equalsIgnoreCase("api.kolhalashon.com")&&next.getPath().equals(SOAP_PATH)&&next.getQuery()==null){route=next.toString();continue;}
+                }
+            }
+            if(status!=200)throw new IOException("Provider HTTP "+status);
+            String content=c.getContentType();if(content!=null&&content.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Provider returned an error page");
             try(InputStream input=bounded(c.getInputStream(),16L*1024*1024)){return parse(input);}
-        }finally{c.disconnect();}
+        }finally{c.disconnect();}}
+        throw new IOException("Provider redirect unavailable");
+    }
+    // Use the exact original APK's bundled kSOAP encoder (not its unbounded network transport).
+    // This retains the original .NET serialization, XML namespace/type behavior and ordering
+    // while the native transport still enforces endpoint identity, bounded reads, and HTTP errors.
+    static byte[] wireBody(String method,Map<String,String> args)throws Exception{
+        if(!METHODS.contains(method))throw new IOException("unsupported operation");
+        Class<?> object=Class.forName("org.ksoap2.serialization.SoapObject");
+        Object request=object.getConstructor(String.class,String.class).newInstance(NAMESPACE,method);
+        java.lang.reflect.Method add=object.getMethod("addProperty",String.class,Object.class);
+        for(Map.Entry<String,String> a:args.entrySet())add.invoke(request,a.getKey(),a.getValue());
+        Class<?> envelope=Class.forName("org.ksoap2.serialization.SoapSerializationEnvelope");
+        Object env=envelope.getConstructor(int.class).newInstance(110);
+        envelope.getMethod("setOutputSoapObject",Object.class).invoke(env,request);
+        envelope.getField("bodyOut").set(env,request);envelope.getField("dotNet").setBoolean(env,true);
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        org.xmlpull.v1.XmlSerializer serializer=Xml.newSerializer();serializer.setOutput(out,"UTF-8");
+        envelope.getMethod("write",org.xmlpull.v1.XmlSerializer.class).invoke(env,serializer);
+        serializer.flush();out.write(13);out.write(10);return out.toByteArray();
     }
     static FileData file(Record r,String path){
         FileData d=new FileData();d.FileName=r.get("FileName");d.Title=r.get("Title");d.Name=r.has("RavNameHeb")?r.get("RavNameHeb"):r.get("Name");
@@ -133,9 +161,10 @@ final class Provider {
         String method;
         switch(type){case "TOPIC":method="SearchTopic";break;case "RABBI":method="SearchRabbi";break;case "DAFYOMI":method="SearchDafYomi";break;case "PARASHA":method="SearchParasha";break;case "MOADIM":method="SearchMoadim";break;case "HH":method="SearchHH";break;default:throw new IOException("unknown search");}
         if(shortFiles&&(type.equals("TOPIC")||type.equals("PARASHA")||type.equals("MOADIM")))method+="Short";
-        Map<String,String> params=args("UseHebrew",he?"1":"0","SearchLanguage",languages);
+        Map<String,String> params=new LinkedHashMap<>();
         if(type.equals("TOPIC")){params.put("TopicName",text);params.put("IncludeFiles",include?"1":"0");params.put("ExactMatch",exact?"1":"0");}
         if(type.equals("RABBI")){params.put("RavName",text);params.put("ExactMatch",exact?"1":"0");}
+        params.put("UseHebrew",he?"1":"0");params.put("SearchLanguage",languages);
         Response res=soap(method,params);Map<String,FileData> files=new LinkedHashMap<>();List<Hit> hits=new ArrayList<>();Set<String> used=new HashSet<>();
         for(Record r:res.rows)if(!r.type.equalsIgnoreCase("SearchTopic")&&!r.type.equalsIgnoreCase("SearchRabbi")&&!r.get("FileName").isEmpty())files.put(r.get("FileName"),file(r,r.get("FolderDesc")));
         for(Record r:res.rows)if(r.type.equalsIgnoreCase("SearchTopic")||r.type.equalsIgnoreCase("SearchRabbi")||r.has("Folder")){
@@ -174,14 +203,15 @@ final class Provider {
     }
     // Uses only the direct provider routes already present in the authorized APK. A protected
     // selection is admitted only after its original code check; this is not a bypass or open URL player.
-    String liveUri(Live x,String accessCode)throws Exception{
+    String liveUri(Live x,String accessCode)throws Exception{return liveUri(x,accessCode,false);}
+    String liveUri(Live x,String accessCode,boolean hls)throws Exception{
         if(!x.accepts(accessCode))throw new IOException("invalid access code");
         String id=x.id;if(id.length()<4)throw new IOException("invalid live record");
         String rav=id.substring(0,4);
         if(x.video&&!x.replay)rav=id.substring(id.length()-4);
         if(!x.video){int i=0;while(i<id.length()-4&&!Character.isDigit(id.charAt(i)))i++;rav=i+4<id.length()?id.substring(i,i+4):"0000";}
         String uri=x.replay?(x.video?"http://mp4.kolhashiurim.com/live/"+encode(rav)+"/"+encode(id.replace(".mp3",".mp4")):"http://www.kolhashiurim.com/MP3/live/"+encode(rav)+"/"+encode(id)):
-            "rtsp://www.kolhashiurim.com:1935/"+(x.video?"live/":"LiveAudio/")+encode(id.replace(".mp3",".mp4"));
+            (hls?"http":"rtsp")+"://www.kolhashiurim.com:1935/"+(x.video?"live/":"LiveAudio/")+encode(id.replace(".mp3",".mp4"))+(hls?"/Playlist.m3u8":"");
         if(!trusted(uri))throw new IOException("unrecognized media route");return uri;
     }
 }

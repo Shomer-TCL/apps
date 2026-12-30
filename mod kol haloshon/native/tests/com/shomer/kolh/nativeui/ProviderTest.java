@@ -30,12 +30,14 @@ public final class ProviderTest {
    List<Provider.Hit> hits=p.search(types[i],"sample","Hebrew|English|Idish|Franch|Spanish|OtherLang",true,true,true,false);
    expect(ops.get(ops.size()-1).equals(methods[i]),"category "+types[i]);
    Map<String,String> a=params.get(params.size()-1);expect(a.get("SearchLanguage").contains("Idish")&&a.get("SearchLanguage").contains("Franch"),"legacy languages");
-   if(i==0){expect(a.get("ExactMatch").equals("1")&&a.get("IncludeFiles").equals("1"),"topic options");expect(hits.size()==2&&hits.get(0).file!=null,"file and folder search");}
-   if(i==1){expect(a.get("RavName").equals("sample"),"rabbi text");expect(hits.get(0).rabbi.equals("Example Rabbi"),"rabbi schema");}
+   if(i==0){expect(new ArrayList<>(a.keySet()).equals(Arrays.asList("TopicName","IncludeFiles","ExactMatch","UseHebrew","SearchLanguage")),"original topic parameter order");expect(a.get("ExactMatch").equals("1")&&a.get("IncludeFiles").equals("1"),"topic options");expect(hits.size()==2&&hits.get(0).file!=null,"file and folder search");}
+   if(i==1){expect(new ArrayList<>(a.keySet()).equals(Arrays.asList("RavName","ExactMatch","UseHebrew","SearchLanguage")),"original rabbi parameter order");expect(a.get("RavName").equals("sample"),"rabbi text");expect(hits.get(0).rabbi.equals("Example Rabbi"),"rabbi schema");}
   }
   int requestCount=ops.size();p.findFolder("qa/path","desc");p.findFolder("qa/path","desc");expect(ops.size()==requestCount+1,"deduplicated folder hydration");
   List<Provider.Live> live=p.live(true,false,false);expect(live.size()==2,"live selection");expect(live.get(0).locked()&&!live.get(0).accepts("wrong"),"wrong code denied");expect(live.get(1).accepts(""),"unguarded item");
   boolean denied=false;try{p.liveUri(live.get(0),"wrong");}catch(IOException e){denied=true;}expect(denied,"no media URI before code");expect(p.liveUri(live.get(0),"1234").startsWith("rtsp://www.kolhashiurim.com:1935/live/"),"native route after code only");
+  expect(p.liveUri(live.get(0),"1234",true).equals("http://www.kolhashiurim.com:1935/live/qaVideo1234.mp4/Playlist.m3u8"),"source-defined HLS route");
+  boolean deniedHls=false;try{p.liveUri(live.get(0),"wrong",true);}catch(IOException e){deniedHls=true;}expect(deniedHls,"HLS cannot bypass code");
   Provider.Live replay=p.live(false,true,true).get(0);expect(p.liveUri(replay,"").endsWith("1234/qa1234sample.mp3"),"archived audio route and ID");
   expect(params.get(params.size()-1).get("Hozrim").equals("1"),"replay mode");expect(params.get(params.size()-1).get("English").equals("0"),"Hebrew live titles");
   for(String url:Arrays.asList("http://example.com/a","file:///tmp/a","javascript:foo","http://api.kolhalashon.com@evil.test/a","https://api.kolhalashon.com:9999/a"))expect(!Provider.trusted(url),"deny unrelated route");
