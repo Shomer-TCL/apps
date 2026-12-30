@@ -11,6 +11,8 @@ import android.telephony.*;
 import android.view.SurfaceHolder;
 import java.io.*;
 import java.util.concurrent.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class PlaybackService extends Service {
     static final String CHANNEL="kol_playback";
@@ -32,14 +34,19 @@ public final class PlaybackService extends Service {
         boolean same(Spec x){return x!=null&&key.equals(x.key)&&source.equals(x.source)&&video==x.video&&live==x.live&&local==x.local;}
     }
     static final class Snapshot {
-        final long id;final Spec spec;final State state;final int pos,duration,width,height;final boolean seekable;
-        Snapshot(long id,Spec spec,State state,int pos,int dur,boolean seekable,int width,int height){this.id=id;this.spec=spec;this.state=state;this.pos=pos;duration=dur;this.seekable=seekable;this.width=width;this.height=height;}
-        static Snapshot empty(){return new Snapshot(0,null,State.STOPPED,0,0,false,0,0);}
+        final long id;final Spec spec;final State state;final int pos,duration,width,height;final boolean seekable,buffering;final String errorReason;
+        Snapshot(long id,Spec spec,State state,int pos,int dur,boolean seekable,int width,int height,boolean buffering,String errorReason){this.id=id;this.spec=spec;this.state=state;this.pos=pos;duration=dur;this.seekable=seekable;this.width=width;this.height=height;this.buffering=buffering;this.errorReason=errorReason;}
+        static Snapshot empty(){return new Snapshot(0,null,State.STOPPED,0,0,false,0,0,false,"");}
     }
     private HandlerThread thread;private Handler work;private AudioManager audio;private LegacyStore store;
-    private final ExecutorService disk=Executors.newSingleThreadExecutor();
+    // Preserve the order of writes even if Android recreates the service between STOP and PLAY.
+    private static final ThreadPoolExecutor disk=new ThreadPoolExecutor(1,1,15,TimeUnit.SECONDS,new LinkedBlockingQueue<Runnable>());
+    static {disk.allowCoreThreadTimeOut(true);}
+    private static final Map<String,Integer> recentPositions=new LinkedHashMap<String,Integer>(64,.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Integer> e){return size()>256;}
+    };
     private volatile boolean destroyed;private MediaPlayer player;private Spec spec;private long generation;
-    private int pos,duration,width,height;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,answered,hasFocus,seeking;private int queuedSeek=-1;private long seekSequence;
+    private int pos,duration,width,height;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,ringing,answered,hasFocus,seeking,buffering;private String errorReason="";private int queuedSeek=-1;private long seekSequence;
     private SurfaceHolder surface;private long surfaceToken,surfaceResumeGeneration;private int surfaceResume=-1;private int lastSaved=-1;private long lastSave;
     private TelephonyManager telephony;private PhoneStateListener calls;
     @Override public void onCreate(){
@@ -49,25 +56,38 @@ public final class PlaybackService extends Service {
     }
     @Override public int onStartCommand(Intent i,int flags,int id){
         if(i==null){stopSelf();return START_NOT_STICKY;}
-        if("toggle".equals(i.getAction())){command(snapshot.id,"toggle",0);return START_NOT_STICKY;}
-        if("stop".equals(i.getAction())){command(snapshot.id,"stop",0);return START_NOT_STICKY;}
+        if("toggle".equals(i.getAction())||"stop".equals(i.getAction())){
+            long requested=i.getLongExtra("session",0);
+            if(requested!=0&&snapshot.id==requested)command(requested,i.getAction(),0);
+            else if(snapshot.id==0)stopSelfResult(id);
+            return START_NOT_STICKY;
+        }
         final Spec request;
         try{request=Spec.get(i);}catch(Exception e){stopSelf();return START_NOT_STICKY;}
-        startForeground(NOTIFY_ID,notification(request,State.LOADING));
+        startForeground(NOTIFY_ID,notification(request,State.LOADING,0));
         work.post(()->start(request));return START_NOT_STICKY;
     }
-    private Notification notification(Spec s,State state){
+    private Notification notification(Spec s,State state,long session){
         Intent open=new Intent(this,PlayerActivity.class).putExtra("return",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent show=PendingIntent.getActivity(this,1,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent toggle=PendingIntent.getService(this,2,new Intent(this,PlaybackService.class).setAction("toggle"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop=PendingIntent.getService(this,3,new Intent(this,PlaybackService.class).setAction("stop"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        // A stale notification must never pause or stop a newer selection. Unique
+        // data keeps PendingIntent identity separate, rather than updating old tokens.
+        PendingIntent toggle=actionIntent("toggle",session);
+        PendingIntent stop=actionIntent("stop",session);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(s.title).setContentText(s.subtitle).setContentIntent(show).setOnlyAlertOnce(true).setOngoing(state==State.LOADING||state==State.PLAYING);
-        b.addAction(state==State.PLAYING?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,state==State.PLAYING?"Pause":"Play",toggle);
-        b.addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop);
+        if(session!=0){
+            b.addAction(state==State.PLAYING?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,state==State.PLAYING?"Pause":"Play",toggle);
+            b.addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop);
+        }
         return b.build();
     }
-    private void updateNotification(){if(destroyed||spec==null)return;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFY_ID,notification(spec,state));}catch(RuntimeException ignored){}}
+    private PendingIntent actionIntent(String action,long session){
+        Intent i=new Intent(this,PlaybackService.class).setAction(action)
+            .setData(Uri.parse("kol-internal://media/"+session+"/"+action)).putExtra("session",session);
+        return PendingIntent.getService(this,0,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
+    private void updateNotification(){if(destroyed||spec==null)return;try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFY_ID,notification(spec,state,generation));}catch(RuntimeException ignored){}}
     private final AudioManager.OnAudioFocusChangeListener focusChange=change->{if(work!=null)work.post(()->{
         if(change==AudioManager.AUDIOFOCUS_GAIN){hasFocus=true;if(focusResume&&wantPlay&&!answered){focusResume=false;startPlay();}}
         else if(change==AudioManager.AUDIOFOCUS_LOSS){hasFocus=false;focusResume=false;wantPlay=false;pauseInternal();save(false);}
@@ -78,41 +98,60 @@ public final class PlaybackService extends Service {
     private void setupCalls(){
         if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED)return;
         try{telephony=(TelephonyManager)getSystemService(TELEPHONY_SERVICE);if(telephony==null)return;
+            callState(telephony.getCallState());
             calls=new PhoneStateListener(){@Override public void onCallStateChanged(int call,String ignored){if(work!=null)work.post(()->callState(call));}};telephony.listen(calls,PhoneStateListener.LISTEN_CALL_STATE);
         }catch(RuntimeException ignored){}
     }
     private void callState(int call){
-        if(call==TelephonyManager.CALL_STATE_RINGING){ringResume=state==State.PLAYING&&wantPlay;answered=false;pauseInternal();save(false);}
-        else if(call==TelephonyManager.CALL_STATE_OFFHOOK){answered=true;ringResume=false;focusResume=false;wantPlay=false;pauseInternal();save(false);}
-        else if(call==TelephonyManager.CALL_STATE_IDLE){boolean resume=ringResume&&!answered&&wantPlay;ringResume=false;answered=false;if(resume)startPlay();}
+        if(call==TelephonyManager.CALL_STATE_RINGING){
+            if(!ringing)ringResume=wantPlay&&(state==State.PLAYING||state==State.LOADING);
+            ringing=true;pauseInternal();save(false);
+        }else if(call==TelephonyManager.CALL_STATE_OFFHOOK){
+            ringing=false;answered=true;ringResume=false;focusResume=false;wantPlay=false;pauseInternal();save(false);
+        }else if(call==TelephonyManager.CALL_STATE_IDLE){
+            boolean resume=ringResume&&!answered&&wantPlay;ringing=false;ringResume=false;answered=false;if(resume)startPlay();
+        }
     }
     private void start(Spec request){
         if(destroyed)return;
-        if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();return;}
+        if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
         save(false);releasePlayer();surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
-        final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=true;focusResume=false;ringResume=false;answered=false;state=State.LOADING;duration=0;width=0;height=0;
-        pos=request.live?0:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();
+        final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=!answered;focusResume=false;ringResume=ringing&&wantPlay;state=State.LOADING;buffering=false;errorReason="";duration=0;width=0;height=0;
+        Integer immediate;
+        synchronized(recentPositions){immediate=recentPositions.get(request.key);}
+        pos=request.live?0:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
         try{
             player=new MediaPlayer();MediaPlayer p=player;
             if(Build.VERSION.SDK_INT>=21)p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());else p.setAudioStreamType(AudioManager.STREAM_MUSIC);
             if(request.video&&surface!=null)p.setDisplay(surface);
             p.setOnVideoSizeChangedListener((m,w,h)->{if(matches(m,token)){width=w;height=h;publish();}});
-            p.setOnPreparedListener(m->{if(!matches(m,token))return;prepared=true;
+            p.setOnPreparedListener(m->{if(!matches(m,token))return;prepared=true;buffering=false;
                 try{duration=Math.max(0,m.getDuration());if(duration>0&&pos>=duration-10000)pos=0;if(!request.live&&pos>0&&duration>0)seek(pos);}
                 catch(RuntimeException err){duration=0;pos=0;}
-                if(wantPlay&&!seeking)startPlay();else if(!wantPlay){state=State.PAUSED;publish();}work.removeCallbacks(tick);work.post(tick);
+                if(wantPlay&&!seeking&&!ringing&&!answered)startPlay();else if(!wantPlay||ringing||answered){state=State.PAUSED;publish();updateNotification();}work.removeCallbacks(tick);work.post(tick);
             });
             p.setOnSeekCompleteListener(m->{if(matches(m,token))completeSeek();});
-            p.setOnCompletionListener(m->{if(!matches(m,token))return;pos=0;state=State.COMPLETED;save(true);publish();releasePlayer();abandonFocus();stopForeground(true);});
-            p.setOnErrorListener((m,what,extra)->{if(matches(m,token))error();return true;});
+            p.setOnCompletionListener(m->{if(!matches(m,token))return;pos=0;wantPlay=false;state=State.COMPLETED;save(true);releasePlayer();publish();abandonFocus();stopForeground(true);});
+            p.setOnInfoListener((m,what,extra)->{
+                if(matches(m,token)){if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START){buffering=true;publish();}
+                else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END){buffering=false;publish();}}
+                return false;
+            });
+            p.setOnErrorListener((m,what,extra)->{if(matches(m,token)){
+                String reason=extra==MediaPlayer.MEDIA_ERROR_IO?"io":extra==MediaPlayer.MEDIA_ERROR_TIMED_OUT?"timeout":
+                    extra==MediaPlayer.MEDIA_ERROR_UNSUPPORTED?"unsupported":extra==MediaPlayer.MEDIA_ERROR_MALFORMED?"malformed":
+                    what==MediaPlayer.MEDIA_ERROR_SERVER_DIED?"decoder":"playback";
+                error(reason);
+            }return true;});
             p.setDataSource(request.source);p.prepareAsync();
-            work.postDelayed(()->{if(generation==token&&!prepared&&state==State.LOADING)error();},25000);
+            work.postDelayed(()->{if(generation==token&&!prepared&&state==State.LOADING)error("timeout");},25000);
         }catch(Exception e){error();}
     }
     private boolean matches(MediaPlayer p,long g){return !destroyed&&p==player&&g==generation;}
-    private void error(){state=State.ERROR;wantPlay=false;save(false);releasePlayer();abandonFocus();publish();updateNotification();stopForeground(true);}
+    private void error(){error("playback");}
+    private void error(String reason){state=State.ERROR;errorReason=reason;buffering=false;wantPlay=false;save(false);releasePlayer();abandonFocus();publish();updateNotification();stopForeground(true);}
     private void startPlay(){
-        if(!prepared||player==null||answered||ringResume||seeking&&state==State.LOADING)return;
+        if(!prepared||player==null||answered||ringing||seeking&&state==State.LOADING)return;
         if(spec.video&&surface==null){state=State.PAUSED;publish();return;}
         if(!takeFocus()){state=State.PAUSED;publish();return;}
         try{player.start();state=State.PLAYING;publish();updateNotification();}catch(RuntimeException e){error();}
@@ -135,9 +174,9 @@ public final class PlaybackService extends Service {
     private void completeSeek(){
         if(!seeking||player==null)return;seeking=false;
         if(queuedSeek>=0){int next=queuedSeek;queuedSeek=-1;beginSeek(next);return;}
-        if(wantPlay&&state==State.LOADING)startPlay();publish();
+        if(wantPlay&&state==State.LOADING){if(ringing||answered)state=State.PAUSED;else startPlay();}publish();
     }
-    private void publish(){snapshot=new Snapshot(generation,spec,state,pos,duration,prepared&&spec!=null&&!spec.live&&duration>0,width,height);}
+    private void publish(){snapshot=new Snapshot(generation,spec,state,pos,duration,prepared&&spec!=null&&!spec.live&&duration>0,width,height,buffering,errorReason);}
     private final Runnable tick=new Runnable(){public void run(){if(destroyed||!prepared||player==null)return;
       try{if(!seeking)pos=Math.max(0,player.getCurrentPosition());if(duration<=0&&!spec.live)duration=Math.max(0,player.getDuration());publish();if(state==State.PLAYING&&SystemClock.uptimeMillis()-lastSave>=30000)save(false);}
       catch(RuntimeException ignored){}work.postDelayed(this,state==State.PLAYING?500:1500);
@@ -146,6 +185,7 @@ public final class PlaybackService extends Service {
         if(spec==null||spec.live||!prepared&&!completed)return;
         int value=completed||duration>0&&duration-pos<=10000?0:Math.max(0,pos);
         if(value==lastSaved)return;lastSaved=value;lastSave=SystemClock.uptimeMillis();String key=spec.key,display=spec.display();
+        synchronized(recentPositions){recentPositions.put(key,value);}
         try{disk.execute(()->{try{store.savePosition(key,display,value);}catch(Exception ignored){}});}catch(RejectedExecutionException ignored){}
     }
     private void releasePlayer(){if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
@@ -160,10 +200,10 @@ public final class PlaybackService extends Service {
         else if(name.equals("retry")){start(spec);mainForeground();}
         else if(name.equals("stop")){pauseInternal();save(false);wantPlay=false;state=State.STOPPED;publish();releasePlayer();abandonFocus();stopForeground(true);stopSelf();}
     }
-    private void mainForeground(){if(spec!=null)startForeground(NOTIFY_ID,notification(spec,state));}
+    private void mainForeground(){if(spec!=null)startForeground(NOTIFY_ID,notification(spec,state,generation));}
     static void attachSurface(long token,SurfaceHolder h){
         PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->{
-            if(h==null&&s.surfaceToken!=token)return;if(s.surfaceToken==token&&s.surface==h)return;
+            if(token<s.surfaceToken||h==null&&s.surfaceToken!=token)return;if(s.surfaceToken==token&&s.surface==h)return;
             if(h==null&&s.surface!=null&&s.prepared&&s.spec!=null&&s.spec.video&&!s.spec.live&&s.duration>0){
                 // A genuine vendor surface recreation must not reset a seekable session.
                 // Snapshot position before detaching; keep the same decoder and user pause state.
@@ -183,7 +223,7 @@ public final class PlaybackService extends Service {
     @Override public IBinder onBind(Intent i){return null;}
     @Override public void onDestroy(){
         destroyed=true;if(telephony!=null&&calls!=null)try{telephony.listen(calls,PhoneStateListener.LISTEN_NONE);}catch(RuntimeException ignored){}
-        if(work!=null)work.post(()->{save(false);releasePlayer();abandonFocus();disk.shutdown();if(instance==this){instance=null;if(snapshot.state!=State.COMPLETED&&snapshot.state!=State.ERROR)snapshot=Snapshot.empty();}thread.quitSafely();});
+        if(work!=null)work.post(()->{save(false);releasePlayer();abandonFocus();if(instance==this){instance=null;if(snapshot.state!=State.COMPLETED&&snapshot.state!=State.ERROR)snapshot=Snapshot.empty();}thread.quitSafely();});
         stopForeground(true);super.onDestroy();
     }
 }
