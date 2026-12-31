@@ -76,6 +76,12 @@ public final class ProviderTest {
   expect(LiveHls.choose(master,variants.replace("high.m3u8","../khl1111/high.m3u8"),LiveHls.LOW).uri.equals(master),"never choose unrelated stream");
   expect(LiveHls.choose(master,variants.replace("BANDWIDTH=350000","BANDWIDTH=350000,AUDIO=\"audio\""),LiveHls.LOW).uri.equals(master),"preserve alternate audio rendition");
   expect(LiveHls.choose(master,"#EXTM3U\n#EXTINF:4.0,\nseg.ts",LiveHls.LOW).uri.equals(master),"media playlist has no selectable quality");
+  String rated=variants.replace("RESOLUTION=160x120","CODECS=\"avc1.42E01E,mp4a.40.2\",FRAME-RATE=25.0,RESOLUTION=160x120");
+  expect(LiveHls.choose(master,rated,LiveHls.LOW,(codec,w,h,fps)->w==160&&codec.equals("avc1.42E01E,mp4a.40.2")&&fps==25.0?LiveHls.UNSUPPORTED:LiveHls.SUPPORTED).uri.endsWith("/high.m3u8"),"unsupported low rendition skipped; quoted codecs and frame rate parsed");
+  expect(LiveHls.choose(master,variants,LiveHls.HIGH,(codec,w,h,fps)->w==480?LiveHls.UNSUPPORTED:LiveHls.SUPPORTED).uri.endsWith("/low.m3u8"),"high preference cannot select known incompatible size");
+  expect(LiveHls.choose(master,variants,LiveHls.LOW,(codec,w,h,fps)->LiveHls.UNSUPPORTED).uri==null,"all known incompatible preserves hosted fallback");
+  expect(LiveHls.choose(master,variants,LiveHls.LOW,(codec,w,h,fps)->LiveHls.UNKNOWN).uri.endsWith("/low.m3u8"),"unknown capability is not treated as incompatible");
+  expect(Provider.standardArchiveVideoUri("example-id").endsWith("FileID=example-id&FileType=video"),"known standard archive route");
   expect(Provider.unnamedLive("05:04 -")&&!Provider.unnamedLive("05:04 - Example Rabbi"),"time-only live placeholder");
   expect(Provider.category("unknown","To search by Parshas Hashavua").equals("PARASHA"),"owner category label fallback");
   expect(Provider.category("Hebrew|MoadeyShanaDir","other").equals("MOADIM"),"original category path fallback");

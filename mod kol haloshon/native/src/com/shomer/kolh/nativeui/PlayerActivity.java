@@ -123,7 +123,7 @@ public final class PlayerActivity extends Activity {
             android.view.ViewGroup.LayoutParams current=surface.getLayoutParams();if(current.width!=w||current.height!=h)surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
         }}
         String status;
-        switch(ss.state){case PLAYING:status=ss.buffering?t("Buffering…","טוען…"):t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=errorLabel(ss.errorReason);break;case COMPLETED:status=t("Finished","הסתיים");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
+        switch(ss.state){case PLAYING:status=ss.buffering?t("Buffering…","טוען…"):ss.videoUnconfirmed?t("Picture unconfirmed","תמונה לא אומתה"):t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=errorLabel(ss.errorReason);break;case COMPLETED:status=t("Finished","הסתיים");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
         String mode=expected.local?t("OFFLINE","ללא רשת"):expected.live?t("LIVE","חי"):expected.video?t("VIDEO","וידאו"):t("AUDIO","אודיו");
         state.setText(preview>=0?t("Seeking…","מדלג…"):mode+" • "+status);progress.setVisibility(ss.seekable?View.VISIBLE:View.GONE);
         String play=ss.state==PlaybackService.State.PLAYING?t("Ⅱ Pause","השהה"):ss.state==PlaybackService.State.ERROR?t("↻ Retry","נסה שוב"):t("▶ Play","נגן");
@@ -196,7 +196,7 @@ public final class PlayerActivity extends Activity {
         items.add(t("Play / Pause","נגן / השהה"));actions.add(()->act("toggle",0));
         if(expected.live&&LiveHls.matches(expected.source,expected.key,expected.video)){items.add(t("Open hosted player","פתח נגן מקורי"));actions.add(this::openHostedFallback);}
         if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
-        if(expected.video){items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
+        if(expected.video){items.add(t("Recover video","שחזר וידאו"));actions.add(()->act("recover-video",0));if(expected.archive&&!expected.local&&!expected.live&&expected.hd){items.add(t("Try standard quality","נסה איכות רגילה"));actions.add(this::standardVideo);}items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
         if(!expected.video){
             if(!expected.live&&Build.VERSION.SDK_INT>=23){items.add(t("Playback speed","מהירות נגינה"));actions.add(()->choices(t("Playback speed","מהירות נגינה"),new String[]{"0.75×","1×","1.25×","1.5×","1.75×","2×"},new int[]{75,100,125,150,175,200},"speed"));}
             items.add(t("Sleep timer","טיימר שינה"));actions.add(()->choices(t("Sleep timer","טיימר שינה"),new String[]{t("Off","כבוי"),"15 min","30 min","45 min","60 min","90 min"},new int[]{0,15,30,45,60,90},"sleep"));
@@ -204,8 +204,47 @@ public final class PlayerActivity extends Activity {
         }
         if(expected.live){items.add(t("Retry stream","נסה שידור שוב"));actions.add(()->act("retry",0));}
         items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.state==PlaybackService.State.ERROR?errorDetails(ss.errorReason):ss.seekable?clock(ss.duration):"")+(expected.live&&expected.video?"\n"+t("Quality: ","איכות: ")+(expected.quality.equals("low")?t("Low","נמוכה"):expected.quality.equals("high")?t("High","גבוהה"):t("Automatic","אוטומטית")):"")).setPositiveButton(t("OK","אישור"),null).show());
+        items.add(t("Playback diagnostics","אבחון נגן"));actions.add(this::diagnostics);
         items.add(t("Stop and return","עצור וחזור"));actions.add(this::exitPlayer);
         new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Player options","אפשרויות נגן")).setItems(items.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton(t("Back","חזור"),null).show();
+    }
+    private void standardVideo(){
+        if(!expected.archive||!expected.video||expected.local||expected.live||!expected.hd)return;
+        PlaybackService.Snapshot current=PlaybackService.snapshot;
+        if(current.spec==null||!expected.same(current.spec))return;
+        try{
+            String uri=Provider.standardArchiveVideoUri(expected.key);
+            if(uri.equals(expected.source)){Toast.makeText(this,t("Already using standard route","כבר באיכות רגילה"),Toast.LENGTH_SHORT).show();return;}
+            Intent i=new Intent(this,PlayerActivity.class).putExtra("source",uri).putExtra("key",expected.key)
+                .putExtra("title",expected.title).putExtra("subtitle",expected.subtitle).putExtra("video",true)
+                .putExtra("archive",true).putExtra("hd",false).putExtra("quality","adaptive");
+            closed=true;cancelPress();startActivity(i);finish();
+        }catch(Exception e){closed=false;Toast.makeText(this,t("Video unavailable","וידאו אינו זמין"),Toast.LENGTH_SHORT).show();}
+    }
+    private void diagnostics(){
+        new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Playback diagnostics","אבחון נגן"))
+          .setMessage(PlaybackDiagnostics.report()).setNegativeButton(t("Back","חזור"),null)
+          .setPositiveButton(t("Export TXT","ייצוא TXT"),(d,w)->exportDiagnostics()).show();
+    }
+    private void exportDiagnostics(){
+        if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},781);return;
+        }
+        final String report=PlaybackDiagnostics.report();
+        new Thread(()->{
+            try{
+                java.io.File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
+                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.3-"+System.currentTimeMillis()+".txt");
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(report.getBytes("UTF-8"));}
+                android.media.MediaScannerConnection.scanFile(this,new String[]{file.getAbsolutePath()},new String[]{"text/plain"},null);
+                main.post(()->Toast.makeText(this,t("Saved to Downloads","נשמר בהורדות"),Toast.LENGTH_LONG).show());
+            }catch(Exception e){main.post(()->Toast.makeText(this,t("Could not export report","לא ניתן לייצא"),Toast.LENGTH_LONG).show());}
+        },"KolDiagExport").start();
+    }
+    @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(req,permissions,grants);
+        if(req==781&&grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)exportDiagnostics();
     }
     private void openHostedFallback(){
         if(!expected.live||!LiveHls.matches(expected.source,expected.key,expected.video))return;

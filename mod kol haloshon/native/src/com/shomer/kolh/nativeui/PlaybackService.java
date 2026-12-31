@@ -34,8 +34,9 @@ public final class PlaybackService extends Service {
         boolean same(Spec x){return x!=null&&key.equals(x.key)&&source.equals(x.source)&&video==x.video&&live==x.live&&local==x.local;}
     }
     static final class Snapshot {
-        final long id;final Spec spec;final State state;final int pos,duration,width,height;final boolean seekable,buffering;final String errorReason;
-        Snapshot(long id,Spec spec,State state,int pos,int dur,boolean seekable,int width,int height,boolean buffering,String errorReason){this.id=id;this.spec=spec;this.state=state;this.pos=pos;duration=dur;this.seekable=seekable;this.width=width;this.height=height;this.buffering=buffering;this.errorReason=errorReason;}
+        final long id;final Spec spec;final State state;final int pos,duration,width,height;final boolean seekable,buffering,videoUnconfirmed;final String errorReason;
+        Snapshot(long id,Spec spec,State state,int pos,int dur,boolean seekable,int width,int height,boolean buffering,String errorReason){this(id,spec,state,pos,dur,seekable,width,height,buffering,errorReason,false);}
+        Snapshot(long id,Spec spec,State state,int pos,int dur,boolean seekable,int width,int height,boolean buffering,String errorReason,boolean videoUnconfirmed){this.id=id;this.spec=spec;this.state=state;this.pos=pos;duration=dur;this.seekable=seekable;this.width=width;this.height=height;this.buffering=buffering;this.errorReason=errorReason;this.videoUnconfirmed=videoUnconfirmed;}
         static Snapshot empty(){return new Snapshot(0,null,State.STOPPED,0,0,false,0,0,false,"");}
     }
     private HandlerThread thread;private Handler work;private AudioManager audio;private LegacyStore store;
@@ -46,7 +47,8 @@ public final class PlaybackService extends Service {
         @Override protected boolean removeEldestEntry(Map.Entry<String,Integer> e){return size()>256;}
     };
     private volatile boolean destroyed;private Runnable prepareWatchdog;private MediaPlayer player;private Spec spec;private long generation;
-    private int pos,duration,width,height;private int speedPercent=100;private Runnable sleepAction;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,ringing,answered,hasFocus,seeking,buffering;private String errorReason="";private int queuedSeek=-1;private long seekSequence;
+    private int pos,duration,width,height;private int speedPercent=100;private Runnable sleepAction;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,ringing,answered,hasFocus,seeking,buffering;private String errorReason="";private int queuedSeek=-1,pendingSeek=-1;private long seekSequence,seekStart,bufferStart,playStart,playPosition,diagnosticTick;private boolean rendered,videoUnconfirmed,frameCheckDone;
+    private final Runnable commitSeek=()->{if(pendingSeek>=0){int v=pendingSeek;pendingSeek=-1;if(seeking)queuedSeek=v;else beginSeek(v);}};
     private SurfaceHolder surface;private long surfaceToken,surfaceResumeGeneration;private int surfaceResume=-1;private int lastSaved=-1;private long lastSave;
     private TelephonyManager telephony;private PhoneStateListener calls;
     @Override public void onCreate(){
@@ -114,11 +116,13 @@ public final class PlaybackService extends Service {
     }
     static long prepareLimitMs(boolean local,boolean video){return local?25000L:video?150000L:90000L;}
     static long seekLimitMs(boolean local){return local?3000L:30000L;}
-    private void start(Spec request){
+    private void start(Spec request){start(request,false);}
+    private void start(Spec request,boolean force){
         if(destroyed)return;
-        if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
+        if(!force&&request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
         save(false);releasePlayer();clearSleep();speedPercent=100;surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
-        final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=!answered;focusResume=false;ringResume=ringing&&wantPlay;state=State.LOADING;buffering=false;errorReason="";duration=0;width=0;height=0;
+        final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=!answered;focusResume=false;ringResume=ringing&&wantPlay;state=State.LOADING;buffering=false;errorReason="";duration=0;width=0;height=0;rendered=false;videoUnconfirmed=false;frameCheckDone=false;playStart=0;bufferStart=0;diagnosticTick=0;
+        if(!force)PlaybackDiagnostics.reset();PlaybackDiagnostics.add("start video="+request.video+" live="+request.live+" local="+request.local+" quality="+request.quality);
         Integer immediate;
         synchronized(recentPositions){immediate=recentPositions.get(request.key);}
         pos=request.live?0:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
@@ -127,8 +131,8 @@ public final class PlaybackService extends Service {
             player=new MediaPlayer();MediaPlayer p=player;
             if(Build.VERSION.SDK_INT>=21)p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());else p.setAudioStreamType(AudioManager.STREAM_MUSIC);
             if(request.video&&surface!=null)p.setDisplay(surface);
-            p.setOnVideoSizeChangedListener((m,w,h)->{if(matches(m,token)){width=w;height=h;publish();}});
-            p.setOnPreparedListener(m->{if(!matches(m,token))return;clearPrepareWatchdog();prepared=true;buffering=false;
+            p.setOnVideoSizeChangedListener((m,w,h)->{if(matches(m,token)){width=w;height=h;PlaybackDiagnostics.add("video_size="+w+"x"+h);publish();}});
+            p.setOnPreparedListener(m->{if(!matches(m,token))return;clearPrepareWatchdog();prepared=true;buffering=false;PlaybackDiagnostics.add("prepared");PlaybackDiagnostics.add(PlaybackDiagnostics.tracks(m));
                 try{duration=Math.max(0,m.getDuration());if(duration>0&&pos>=duration-10000)pos=0;if(!request.live&&pos>0&&duration>0)seek(pos);}
                 catch(RuntimeException err){duration=0;pos=0;}
                 if(wantPlay&&!seeking&&!ringing&&!answered)startPlay();else if(!wantPlay||ringing||answered){state=State.PAUSED;publish();updateNotification();}work.removeCallbacks(tick);work.post(tick);
@@ -136,11 +140,16 @@ public final class PlaybackService extends Service {
             p.setOnSeekCompleteListener(m->{if(matches(m,token))completeSeek();});
             p.setOnCompletionListener(m->{if(!matches(m,token))return;pos=0;wantPlay=false;state=State.COMPLETED;save(true);releasePlayer();publish();abandonFocus();stopForeground(true);});
             p.setOnInfoListener((m,what,extra)->{
-                if(matches(m,token)){if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START){buffering=true;publish();}
-                else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END){buffering=false;publish();}}
+                if(matches(m,token)){
+                    if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START){buffering=true;bufferStart=SystemClock.elapsedRealtime();PlaybackDiagnostics.add("buffer_start");publish();}
+                    else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END){buffering=false;PlaybackDiagnostics.add("buffer_end duration_ms="+(bufferStart==0?0:SystemClock.elapsedRealtime()-bufferStart));bufferStart=0;publish();}
+                    else if(what==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START){rendered=true;videoUnconfirmed=false;PlaybackDiagnostics.add("first_video_frame");PlaybackDiagnostics.add(PlaybackDiagnostics.metrics(m));publish();}
+                    else if(what==MediaPlayer.MEDIA_INFO_VIDEO_NOT_PLAYING){PlaybackDiagnostics.add("video_not_playing info="+extra);}
+                }
                 return false;
             });
             p.setOnErrorListener((m,what,extra)->{if(matches(m,token)){
+                PlaybackDiagnostics.add("error code="+what+"/"+extra);PlaybackDiagnostics.add(PlaybackDiagnostics.metrics(m));
                 String reason=extra==MediaPlayer.MEDIA_ERROR_IO?"io":extra==MediaPlayer.MEDIA_ERROR_TIMED_OUT?"timeout":
                     extra==MediaPlayer.MEDIA_ERROR_UNSUPPORTED?"unsupported":extra==MediaPlayer.MEDIA_ERROR_MALFORMED?"malformed":
                     what==MediaPlayer.MEDIA_ERROR_SERVER_DIED?"decoder":"playback";
@@ -165,31 +174,47 @@ public final class PlaybackService extends Service {
         if(!prepared||player==null||answered||ringing||seeking&&state==State.LOADING)return;
         if(spec.video&&surface==null){state=State.PAUSED;publish();return;}
         if(!takeFocus()){state=State.PAUSED;publish();return;}
-        try{player.start();if(!spec.video&&!spec.live&&Build.VERSION.SDK_INT>=23&&speedPercent!=100)applySpeed();state=State.PLAYING;publish();updateNotification();}catch(RuntimeException e){error();}
+        try{player.start();if(playStart==0){playStart=SystemClock.elapsedRealtime();playPosition=pos;}if(!spec.video&&!spec.live&&Build.VERSION.SDK_INT>=23&&speedPercent!=100)applySpeed();state=State.PLAYING;publish();updateNotification();}catch(RuntimeException e){error();}
     }
     private void pauseInternal(){
         if(!prepared||player==null)return;
-        try{if(player.isPlaying())player.pause();if(!seeking)pos=Math.max(0,player.getCurrentPosition());state=State.PAUSED;publish();updateNotification();}catch(RuntimeException ignored){}
+        try{if(player.isPlaying())player.pause();if(!seeking&&pendingSeek<0)pos=Math.max(0,player.getCurrentPosition());state=State.PAUSED;publish();updateNotification();}catch(RuntimeException ignored){}
     }
     private void seek(int value){
         if(!prepared||player==null||spec.live||duration<=0)return;
         pos=Math.max(0,Math.min(duration-1,value));publish();
+        // Accumulate quick physical taps without starting a network request for each.
+        if(!spec.local&&spec.video&&state!=State.LOADING){
+            pendingSeek=pos;queuedSeek=-1;work.removeCallbacks(commitSeek);work.postDelayed(commitSeek,180);publish();return;
+        }
         if(seeking){queuedSeek=pos;return;}beginSeek(pos);
     }
     private void beginSeek(int value){
         if(player==null)return;
-        try{seeking=true;long seq=++seekSequence;if(Build.VERSION.SDK_INT>=26)player.seekTo((long)value,MediaPlayer.SEEK_CLOSEST);else player.seekTo(value);
-            work.postDelayed(()->{if(seeking&&seq==seekSequence)completeSeek();},seekLimitMs(spec.local));
-        }catch(RuntimeException e){seeking=false;queuedSeek=-1;if(wantPlay&&state==State.LOADING)startPlay();}
+        try{seeking=true;seekStart=SystemClock.elapsedRealtime();long seq=++seekSequence;
+            int mode=spec.video&&!spec.local?MediaPlayer.SEEK_CLOSEST_SYNC:MediaPlayer.SEEK_CLOSEST;
+            PlaybackDiagnostics.add("seek_start target_ms="+value+" mode="+(mode==MediaPlayer.SEEK_CLOSEST_SYNC?"sync":"exact"));
+            if(Build.VERSION.SDK_INT>=26)player.seekTo((long)value,mode);else player.seekTo(value);publish();
+            work.postDelayed(()->{if(seeking&&seq==seekSequence){PlaybackDiagnostics.add("seek_watchdog");completeSeek();}},seekLimitMs(spec.local));
+        }catch(RuntimeException e){seeking=false;queuedSeek=-1;PlaybackDiagnostics.add("seek_exception");if(wantPlay&&state==State.LOADING)startPlay();publish();}
     }
     private void completeSeek(){
-        if(!seeking||player==null)return;seeking=false;
+        if(!seeking||player==null)return;seeking=false;PlaybackDiagnostics.add("seek_end duration_ms="+(SystemClock.elapsedRealtime()-seekStart));
+        if(pendingSeek>=0)return;
         if(queuedSeek>=0){int next=queuedSeek;queuedSeek=-1;beginSeek(next);return;}
         if(wantPlay&&state==State.LOADING){if(ringing||answered)state=State.PAUSED;else startPlay();}publish();
     }
-    private void publish(){snapshot=new Snapshot(generation,spec,state,pos,duration,prepared&&spec!=null&&!spec.live&&duration>0,width,height,buffering,errorReason);}
+    private void publish(){snapshot=new Snapshot(generation,spec,state,pos,duration,prepared&&spec!=null&&!spec.live&&duration>0,width,height,buffering||seeking||pendingSeek>=0,errorReason,videoUnconfirmed);}
     private final Runnable tick=new Runnable(){public void run(){if(destroyed||!prepared||player==null)return;
-      try{if(!seeking)pos=Math.max(0,player.getCurrentPosition());if(duration<=0&&!spec.live)duration=Math.max(0,player.getDuration());publish();if(state==State.PLAYING&&SystemClock.uptimeMillis()-lastSave>=30000)save(false);}
+      try{if(!seeking&&pendingSeek<0)pos=Math.max(0,player.getCurrentPosition());if(duration<=0&&!spec.live)duration=Math.max(0,player.getDuration());
+        if(spec.video&&!rendered&&!frameCheckDone&&state==State.PLAYING&&!buffering&&!seeking&&pendingSeek<0&&surface!=null&&playStart>0&&SystemClock.elapsedRealtime()-playStart>=10000&&pos-playPosition>=3000){
+            // No rendering callback is evidence of an unconfirmed picture, not proof of black output.
+            frameCheckDone=true;videoUnconfirmed=PlaybackDiagnostics.noDecodedFrames(player);PlaybackDiagnostics.add("video_frame_unconfirmed position_ms="+pos);PlaybackDiagnostics.add(PlaybackDiagnostics.tracks(player));PlaybackDiagnostics.add(PlaybackDiagnostics.metrics(player));
+        }
+        if(spec.video&&state==State.PLAYING&&SystemClock.elapsedRealtime()-diagnosticTick>=15000){
+            diagnosticTick=SystemClock.elapsedRealtime();PlaybackDiagnostics.add("sample pos_ms="+pos+" size="+width+"x"+height+" surface="+(surface!=null)+" rendered_callback="+rendered+" buffering="+buffering);PlaybackDiagnostics.add(PlaybackDiagnostics.metrics(player));
+        }
+        publish();if(state==State.PLAYING&&SystemClock.uptimeMillis()-lastSave>=30000)save(false);}
       catch(RuntimeException ignored){}work.postDelayed(this,state==State.PLAYING?500:1500);
     }};
     private void save(boolean completed){
@@ -202,7 +227,7 @@ public final class PlaybackService extends Service {
     private void applySpeed(){try{player.setPlaybackParams(player.getPlaybackParams().setSpeed(speedPercent/100f));}catch(RuntimeException unsupported){speedPercent=100;}}
     private void clearSleep(){if(sleepAction!=null&&work!=null)work.removeCallbacks(sleepAction);sleepAction=null;}
     private void clearPrepareWatchdog(){if(work!=null&&prepareWatchdog!=null)work.removeCallbacks(prepareWatchdog);prepareWatchdog=null;}
-    private void releasePlayer(){clearPrepareWatchdog();if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
+    private void releasePlayer(){clearPrepareWatchdog();if(work!=null)work.removeCallbacks(commitSeek);pendingSeek=-1;if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
     static void command(long id,String name,int amount){PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->s.act(id,name,amount));}
     private void act(long id,String name,int amount){
         if(destroyed||id!=generation||spec==null)return;
@@ -213,8 +238,13 @@ public final class PlaybackService extends Service {
         if(name.equals("seek"))seek(amount);
         else if(name.equals("jump"))seek(pos+amount);
         else if(name.equals("pause-video")&&spec.video){wantPlay=false;pauseInternal();save(false);}
-        else if(name.equals("retry")){start(spec);mainForeground();}
-        else if(name.equals("stop")){pauseInternal();save(false);wantPlay=false;state=State.STOPPED;publish();releasePlayer();abandonFocus();stopForeground(true);stopSelf();}
+        else if(name.equals("recover-video")&&spec.video){
+            // User-requested only; try a fresh decoder with existing source and seek position.
+            PlaybackDiagnostics.add("manual_video_recovery");boolean resume=wantPlay;
+            save(false);start(spec,true);wantPlay=resume;mainForeground();
+        }
+        else if(name.equals("retry")){boolean resume=wantPlay||state==State.ERROR||state==State.COMPLETED;start(spec,true);wantPlay=resume;mainForeground();}
+        else if(name.equals("stop")){pauseInternal();save(false);wantPlay=false;state=State.STOPPED;releasePlayer();publish();abandonFocus();stopForeground(true);stopSelf();}
     }
     private void mainForeground(){if(spec!=null)startForeground(NOTIFY_ID,notification(spec,state,generation));}
     static void attachSurface(long token,SurfaceHolder h){
@@ -227,7 +257,7 @@ public final class PlaybackService extends Service {
             }
             s.surface=h;s.surfaceToken=token;
             if(s.player!=null&&s.spec!=null&&s.spec.video){try{
-                s.player.setDisplay(h);
+                s.player.setDisplay(h);PlaybackDiagnostics.add("surface "+(h==null?"detached":"attached"));
                 if(h!=null&&s.surfaceResume>=0&&s.surfaceResumeGeneration==s.generation&&s.prepared&&!s.spec.live){
                     int saved=s.surfaceResume;s.surfaceResume=-1;int actual=Math.max(0,s.player.getCurrentPosition());
                     if(!s.seeking&&actual+1500<saved)s.seek(saved);

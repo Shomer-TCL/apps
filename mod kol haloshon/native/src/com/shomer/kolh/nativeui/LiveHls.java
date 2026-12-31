@@ -31,10 +31,28 @@ final class LiveHls {
  }
  // Master playlists with separate audio/video renditions or unusual URLs must
  // stay with the platform adaptive decoder, rather than dropping audio or auth.
- static Choice choose(String master,String text,int quality){
+ interface Compatibility { int check(String codecs,int width,int height,double fps); }
+ static final int UNSUPPORTED=-1,UNKNOWN=0,SUPPORTED=1;
+ static String attribute(String attrs,String name){
+  Matcher m=Pattern.compile("(?:^|,)"+name+"=(?:\"([^\"]*)\"|([^,]*))(?:,|$)").matcher(attrs);
+  if(!m.find())return "";return m.group(1)!=null?m.group(1):m.group(2);
+ }
+ static int compatibility(Compatibility checker,String attrs){
+  if(checker==null)return UNKNOWN;
+  try{
+   String codecs=attribute(attrs,"CODECS"),res=attribute(attrs,"RESOLUTION"),rate=attribute(attrs,"FRAME-RATE");
+   int w=0,h=0;double fps=0;
+   if(!res.isEmpty()){String[] xy=res.split("x");if(xy.length!=2)return UNKNOWN;w=Integer.parseInt(xy[0]);h=Integer.parseInt(xy[1]);}
+   if(!rate.isEmpty())fps=Double.parseDouble(rate);
+   if(w<0||h<0||w>16384||h>16384||Double.isNaN(fps)||Double.isInfinite(fps)||fps<0||fps>240)return UNKNOWN;
+   return checker.check(codecs,w,h,fps);
+  }catch(RuntimeException e){return UNKNOWN;}
+ }
+ static Choice choose(String master,String text,int quality){return choose(master,text,quality,null);}
+ static Choice choose(String master,String text,int quality,Compatibility checker){
   if(quality==AUTO||text==null||text.length()>131072||!allowed(master))return Choice.adaptive(master);
   String[] lines=text.split("\\r?\\n",-1);if(lines.length==0||!lines[0].trim().equals("#EXTM3U"))return Choice.adaptive(master);
-  Map<String,Long> variants=new LinkedHashMap<>();Long pending=null;
+  Map<String,Long> variants=new LinkedHashMap<>();Map<String,Integer> support=new LinkedHashMap<>();Long pending=null;int pendingSupport=UNKNOWN;
   try{
    URI parent=new URI(master);String folder=parent.getRawPath().substring(0,parent.getRawPath().lastIndexOf('/')+1);
    for(String raw:lines){
@@ -47,21 +65,22 @@ final class LiveHls {
      if(Pattern.compile("(?:^|,)(?:AUDIO|VIDEO|SUBTITLES|CLOSED-CAPTIONS)\\s*=").matcher(attrs).find())return Choice.adaptive(master);
      Matcher m=Pattern.compile("(?:^|,)BANDWIDTH=([0-9]{1,12})(?:,|$)").matcher(attrs);
      if(!m.find())return Choice.adaptive(master);
-     pending=Long.parseLong(m.group(1));if(pending<=0||pending>1000000000L)return Choice.adaptive(master);
+     pendingSupport=compatibility(checker,attrs);pending=Long.parseLong(m.group(1));if(pending<=0||pending>1000000000L)return Choice.adaptive(master);
     }else if(line.startsWith("#")){if(pending!=null)return Choice.adaptive(master);}
     else{
      if(pending==null)return Choice.adaptive(master); // already a media playlist or malformed master.
      URI next=parent.resolve(line);
      if(!allowed(next.toString())||!next.getRawPath().startsWith(folder)||next.getRawPath().equals(parent.getRawPath())||variants.size()>=32)return Choice.adaptive(master);
      if(variants.containsKey(next.toString()))return Choice.adaptive(master);
-     variants.put(next.toString(),pending);pending=null;
+     variants.put(next.toString(),pending);support.put(next.toString(),pendingSupport);pending=null;
     }
    }
    if(pending!=null||variants.size()<2)return Choice.adaptive(master);
-   String best=null;long score=quality==HIGH?Long.MIN_VALUE:Long.MAX_VALUE;long min=Long.MAX_VALUE,max=Long.MIN_VALUE;
-   for(Map.Entry<String,Long> v:variants.entrySet()){long b=v.getValue();min=Math.min(min,b);max=Math.max(max,b);
-    if(best==null||(quality==HIGH?b>score:b<score)){best=v.getKey();score=b;}}
-   if(min==max)return Choice.adaptive(master);
+   String best=null;int bestSupport=UNSUPPORTED;long score=quality==HIGH?Long.MIN_VALUE:Long.MAX_VALUE;long min=Long.MAX_VALUE,max=Long.MIN_VALUE;
+   for(Map.Entry<String,Long> v:variants.entrySet()){int cap=support.get(v.getKey());if(cap==UNSUPPORTED)continue;long b=v.getValue();min=Math.min(min,b);max=Math.max(max,b);
+    if(best==null||cap>bestSupport||cap==bestSupport&&(quality==HIGH?b>score:b<score)){best=v.getKey();score=b;bestSupport=cap;}}
+   if(best==null)return new Choice(null,"incompatible");
+   if(min==max&&bestSupport==UNKNOWN&&variants.size()>1)return Choice.adaptive(master);
    return new Choice(best,quality==HIGH?"high":"low");
   }catch(Exception ignored){return Choice.adaptive(master);}
  }

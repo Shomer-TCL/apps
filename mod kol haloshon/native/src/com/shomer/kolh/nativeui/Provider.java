@@ -253,6 +253,11 @@ final class Provider {
         else value=API+"Downloads/DownloadByFileID.aspx?FileID="+id+(video?(!download&&d.HD?"&FileType=hd":"&FileType=video"):"");
         if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
     }
+    static String standardArchiveVideoUri(String key)throws IOException{
+        if(key==null||key.isEmpty()||key.length()>4096)throw new IOException("invalid archive record");
+        String uri=API+"Downloads/DownloadByFileID.aspx?FileID="+encode(key)+"&FileType=video";
+        if(!trusted(uri))throw new IOException("invalid archive route");return uri;
+    }
     private String resolveMedia(String escapedId,boolean video)throws Exception{
         String value=resolver.resolve("https://api.kolhalashon.com/iPhone/GetMediaURL.aspx?FileID="+escapedId+"&FileType="+(video?"video":"audio"));
         if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
@@ -273,7 +278,8 @@ final class Provider {
     // Quality preference is conditional on a regular, same-stream master manifest.
     // This is a normal user-initiated request to the confirmed provider HTTPS URL;
     // never fabricate browser headers or follow cross-origin redirects.
-    LiveHls.Choice liveVideoChoice(String master,int quality){
+    LiveHls.Choice liveVideoChoice(String master,int quality){return liveVideoChoice(master,quality,null);}
+    LiveHls.Choice liveVideoChoice(String master,int quality,LiveHls.Compatibility checker){
         if(quality==LiveHls.AUTO||!LiveHls.allowed(master))return LiveHls.Choice.adaptive(master);
         HttpURLConnection c=null;
         try{
@@ -283,7 +289,7 @@ final class Provider {
             if(code!=200)return LiveHls.Choice.adaptive(master);
             try(InputStream in=bounded(c.getInputStream(),131072);ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buf=new byte[2048];for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);
-                return LiveHls.choose(master,out.toString("UTF-8"),quality);
+                return LiveHls.choose(master,out.toString("UTF-8"),quality,checker);
             }
         }catch(Exception ignored){return LiveHls.Choice.adaptive(master);}finally{if(c!=null)c.disconnect();}
     }

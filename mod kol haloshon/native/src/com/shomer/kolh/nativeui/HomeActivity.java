@@ -445,7 +445,7 @@ public final class HomeActivity extends Activity {
         if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}
         if(!x.replay&&(x.locked()||!LiveHls.supported(x.id))){hostedLive(x,code);return;}
         Screen s=curr();final int quality=liveQuality();
-        busy(s,()->{String uri=provider.liveUri(x,code);return x.video&&!x.replay?provider.liveVideoChoice(uri,quality):LiveHls.Choice.adaptive(uri);},
+        busy(s,()->{String uri=provider.liveUri(x,code);return x.video&&!x.replay?provider.liveVideoChoice(uri,quality,VideoCapabilities::check):LiveHls.Choice.adaptive(uri);},
             choice->{if(choice.uri==null&&!x.replay){hostedLive(x,code);return;}launch(choice.uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false,choice.actual);},mediaIo);
     }
 

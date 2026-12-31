@@ -89,6 +89,7 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(sessionId()!=audioSession&&snapshotPosition()>=beforeFailure-3000,"explicit retry restarts authorized media after service removal, preserving progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
   choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");verifyVendorMenuBarGuard(player);verifyPlaybackTimeouts();awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
+  verifyVideoDiagnostics();
   key(KeyEvent.KEYCODE_DPAD_RIGHT);long seekDeadline=SystemClock.uptimeMillis()+5000;while(snapshotPosition()<20000&&SystemClock.uptimeMillis()<seekDeadline)sleep(180);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek at "+videoPos);
   Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides title");assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
   heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,900,false);key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");sameVideo(surface,media,session,videoPos,true);
@@ -101,6 +102,36 @@ public final class Journey extends Instrumentation {
   int duration=snapshotInt("duration");check(duration>10000,"synthetic clip length");serviceCommand("seek",duration-1500);awaitText(player,"Finished");
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
+ }
+ void verifyVideoDiagnostics()throws Exception{
+  Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field inst=service.getDeclaredField("instance");inst.setAccessible(true);Object actual=inst.get(null);
+  Field specField=service.getDeclaredField("spec");specField.setAccessible(true);Object spec=specField.get(actual);
+  Field local=spec.getClass().getDeclaredField("local");local.setAccessible(true);
+  Field sequence=service.getDeclaredField("seekSequence");sequence.setAccessible(true);
+  Field workField=service.getDeclaredField("work");workField.setAccessible(true);Handler work=(Handler)workField.get(actual);
+  Method act=service.getDeclaredMethod("act",long.class,String.class,int.class);act.setAccessible(true);
+  long id=sessionId();long original=sequence.getLong(actual);
+  // Exercise streamed-video seek policy with the same actual offline decoder.
+  // No change to source, no network request, restore local classification after the seek.
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> err=new AtomicReference<>();
+  work.post(()->{try{local.setBoolean(spec,false);act.invoke(actual,id,"jump",1000);act.invoke(actual,id,"jump",1000);act.invoke(actual,id,"jump",1000);}catch(Throwable e){err.set(e);}finally{done.countDown();}});
+  check(done.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"stream seek burst accepted");
+  sleep(1100);check(sequence.getLong(actual)==original+1,"three quick stream seek commands dispatch one decoder seek");
+  java.util.concurrent.CountDownLatch restore=new java.util.concurrent.CountDownLatch(1);
+  work.post(()->{try{local.setBoolean(spec,true);}catch(Throwable e){err.set(e);}finally{restore.countDown();}});
+  check(restore.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"offline source classification restored");
+  Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);
+  String log=(String)report.invoke(null);check(log.contains("mode=sync")&&log.contains("seek_end")&&log.contains("tracks")&&log.contains("video_size="),"diagnostics record real video seek and tracks");
+  check(!log.contains("Synthetic video")&&!log.contains("/sdcard/")&&!log.contains("http://"),"diagnostic excludes source, title and paths");
+  Method diag=player.getClass().getDeclaredMethod("diagnostics");diag.setAccessible(true);runOnMainSync(()->{try{diag.invoke(player);}catch(Exception e){throw new RuntimeException(e);}});
+  awaitDialogTitle("Playback diagnostics");pressDialogButton("Export TXT");
+  File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File[] reports=new File[0];long exportEnd=SystemClock.uptimeMillis()+5000;
+  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.3-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
+  check(reports!=null&&reports.length==1&&reports[0].length()>0,"real diagnostics TXT exported to Downloads");
+  long old=sessionId();int before=snapshotPosition();serviceCommand("recover-video",0);
+  long end=SystemClock.uptimeMillis()+10000;while((sessionId()==old||snapshotPosition()<Math.max(0,before-3000))&&SystemClock.uptimeMillis()<end)sleep(200);
+  awaitText(player,"Playing");check(sessionId()!=old&&snapshotPosition()>=Math.max(0,before-3000),"manual video recovery recreates decoder while retaining time");
+  serviceCommand("seek",0);sleep(700);
  }
  boolean clickDialogItem(String text){
   try{for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
