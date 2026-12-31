@@ -187,15 +187,15 @@ printf '%s  %s\n' 49df320febd4612f6616e3abcd9a13831cdc2c2f002238873eb8f6cdf4ca96
 "$ADB" shell dumpsys package com.shomer.kolh | grep -F 'versionCode=2 '
 "$ADB" shell 'mkdir -p /data/data/com.shomer.kolh/files /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon; echo stable-private > /data/data/com.shomer.kolh/files/upgrade-sentinel; echo stable-public > /sdcard/Music/KolHalashon/.upgrade.txt; echo stable-public > /sdcard/Movies/KolHalashon/.upgrade.txt'
 # Upgrade exact previous release payload under the same disposable test signer.
-curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/releases/releases/download/com.shomer.kolh.test-0.1.3/shomer-kol-haloshon-test-0.1.3.apk -o "$base/previous-test.apk"
-printf '%s  %s\n' 978b2763a331dd081f8d2f1c7dd90cece6bb45f4cd3a92c88083af73af52cd57 "$base/previous-test.apk" | sha256sum -c
+curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/releases/releases/download/com.shomer.kolh.test-0.1.4/shomer-kol-haloshon-test-0.1.4.apk -o "$base/previous-test.apk"
+printf '%s  %s\n' f8a9c929cf94bcdb75fad63450e67d71e405d9d84ed2716e8fc85c39028c0aa7 "$base/previous-test.apk" | sha256sum -c
 "$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/previous-test-disposable.apk" "$base/previous-test.apk"
 "$ADB" install -g "$base/previous-test-disposable.apk"
-"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=4 '
+"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=5 '
 "$ADB" shell 'mkdir -p /data/data/com.shomer.kolh.test/files; echo previous-test > /data/data/com.shomer.kolh.test/files/upgrade-sentinel'
 "$ADB" install -r -g "$base/native-test.apk"
 "$ADB" shell cat /data/data/com.shomer.kolh.test/files/upgrade-sentinel | grep -Fx previous-test
-"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=5 '
+"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=6 '
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
 "$ADB" shell pm path com.shomer.kolh.test | grep -F package:
 "$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon.debug /sdcard/Movies/KolHalashon.debug; echo debug-sentinel > /sdcard/Music/KolHalashon.debug/debug.txt; echo debug-sentinel > /sdcard/Movies/KolHalashon.debug/debug.txt'
@@ -268,14 +268,14 @@ fence
 "$ADB" shell cat /sdcard/Movies/KolHalashon/.upgrade.txt | grep -Fx stable-public
 echo "Trial isolation: production and debug sentinels preserved; guest fenced."
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-0.1.4-test-unsigned.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-0.1.5-test-unsigned.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-0.1.4-test-unsigned.apk'
+apk=out/'shomer-kol-native-0.1.5-test-unsigned.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'0.1.4','package':'com.shomer.kolh.test','debug_side_by_side_verified':True,'stable_isolation_verified':True,'version_code':5,'legacy_dex_resource_identity_only':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':108,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'version':'0.1.5','package':'com.shomer.kolh.test','debug_side_by_side_verified':True,'stable_isolation_verified':True,'version_code':6,'legacy_dex_resource_identity_only':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':108,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3

@@ -154,7 +154,7 @@ public final class PlayerActivity extends Activity {
                 (ss.state==PlaybackService.State.ERROR||ss.state==PlaybackService.State.COMPLETED)){
             Intent i=new Intent(this,PlaybackService.class).putExtra("source",expected.source).putExtra("key",expected.key)
                 .putExtra("title",expected.title).putExtra("subtitle",expected.subtitle).putExtra("video",expected.video)
-                .putExtra("archive",expected.archive).putExtra("hd",expected.hd).putExtra("live",expected.live).putExtra("local",expected.local).putExtra("quality",expected.quality).putExtra("archiveRoute",expected.archiveRoute).putExtra("publicNumericReplay",expected.publicNumericReplay);
+                .putExtra("archive",expected.archive).putExtra("hd",expected.hd).putExtra("live",expected.live).putExtra("local",expected.local).putExtra("quality",expected.quality).putExtra("archiveRoute",expected.archiveRoute).putExtra("publicNumericReplay",expected.publicNumericReplay).putExtra("replayVideo",expected.replayVideo);
             id=0;cancelPress();
             try{if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);}
             catch(RuntimeException e){Toast.makeText(this,t("Playback unavailable","הנגן אינו זמין"),Toast.LENGTH_SHORT).show();}
@@ -218,16 +218,17 @@ public final class PlayerActivity extends Activity {
         if(!expected.video)return "";
         String route=Provider.ARCHIVE_STANDARD.equals(expected.archiveRoute)?t("Standard/direct (server selects quality)","נתיב רגיל (השרת קובע איכות)"):
             Provider.ARCHIVE_HD.equals(expected.archiveRoute)?t("HD compatibility route","נתיב תואם HD"):t("Provider resolver","נתיב שרת");
-        return (expected.archiveVideoAlternate()?"\n"+t("Source: ","מקור: ")+route:"")+
+        return (expected.archiveVideoAlternate()?"\n"+t("Source: ","מקור: ")+route:expected.replayVideo?"\n"+t("Original replay source only","מקור שידור מקורי בלבד"):"")+
             (ss.width>0&&ss.height>0?"\n"+t("Resolution: ","רזולוציה: ")+ss.width+" x "+ss.height:"")+
             (ss.videoUnconfirmed?"\n"+t("Picture unconfirmed. Try an alternate video source.","התמונה לא אומתה. נסה מקור וידאו חלופי."):"");
     }
     private void switchArchiveVideo(String route){
         if(routeSwitching||!expected.archiveVideoAlternate()||Provider.ARCHIVE_HD.equals(route)&&!expected.archive)return;
         final PlaybackService.Snapshot current=PlaybackService.snapshot;
-        if(current.spec==null||!expected.same(current.spec))return;
+        if(current.spec==null||!expected.same(current.spec)){PlaybackDiagnostics.route("switch from="+expected.archiveRoute+" to="+route+" result=not-ready");return;}
         final PlaybackService.Spec selection=expected;final long session=current.id;
         routeSwitching=true;
+        PlaybackDiagnostics.route("switch from="+selection.archiveRoute+" to="+route+" result=attempt");
         Toast.makeText(this,t("Opening alternate source…","פותח מקור חלופי…"),Toast.LENGTH_SHORT).show();
         // One explicit, bounded resolver operation; never cycle through routes
         // automatically, and discard a response to a stale or closed player.
@@ -237,16 +238,16 @@ public final class PlayerActivity extends Activity {
                 main.post(()->{
                     routeSwitching=false;
                     PlaybackService.Snapshot latest=PlaybackService.snapshot;
-                    if(closed||!started||expected!=selection||latest.id!=session||!selection.same(latest.spec))return;
-                    if(uri.equals(selection.source)){Toast.makeText(this,t("Provider returned the same source","השרת החזיר אותו מקור"),Toast.LENGTH_SHORT).show();return;}
+                    if(closed||!started||expected!=selection||latest.id!=session||!selection.same(latest.spec)){PlaybackDiagnostics.route("switch to="+route+" result=discarded");return;}
+                    if(uri.equals(selection.source)){PlaybackDiagnostics.route("switch to="+route+" result=same-source");Toast.makeText(this,t("Provider returned the same source","השרת החזיר אותו מקור"),Toast.LENGTH_SHORT).show();return;}
                     try{
                         Intent i=new Intent(this,PlayerActivity.class).putExtra("source",uri).putExtra("key",selection.key)
                             .putExtra("title",selection.title).putExtra("subtitle",selection.subtitle).putExtra("video",true)
-                            .putExtra("archive",selection.archive).putExtra("hd",selection.hd).putExtra("archiveRoute",route).putExtra("publicNumericReplay",selection.publicNumericReplay).putExtra("quality","adaptive");
-                        closed=true;cancelPress();startActivity(i);finish();
-                    }catch(Exception e){closed=false;Toast.makeText(this,t("Video unavailable","וידאו אינו זמין"),Toast.LENGTH_SHORT).show();}
+                            .putExtra("archive",selection.archive).putExtra("hd",selection.hd).putExtra("archiveRoute",route).putExtra("publicNumericReplay",selection.publicNumericReplay).putExtra("replayVideo",selection.replayVideo).putExtra("quality","adaptive");
+                        closed=true;cancelPress();startActivity(i);PlaybackDiagnostics.route("switch to="+route+" result=opened");finish();
+                    }catch(Exception e){PlaybackDiagnostics.route("switch to="+route+" result=launch-failed");closed=false;Toast.makeText(this,t("Video unavailable","וידאו אינו זמין"),Toast.LENGTH_SHORT).show();}
                 });
-            }catch(Exception e){main.post(()->{routeSwitching=false;if(!closed&&started)Toast.makeText(this,t("Alternate source unavailable","המקור החלופי אינו זמין"),Toast.LENGTH_SHORT).show();});}
+            }catch(Exception e){PlaybackDiagnostics.route("switch to="+route+" result=resolve-failed");main.post(()->{routeSwitching=false;if(!closed&&started)Toast.makeText(this,t("Alternate source unavailable","המקור החלופי אינו זמין"),Toast.LENGTH_SHORT).show();});}
         },"KolArchiveRoute").start();
     }
     private void diagnostics(){
@@ -263,7 +264,7 @@ public final class PlayerActivity extends Activity {
             try{
                 java.io.File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                 if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
-                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.4-"+System.currentTimeMillis()+".txt");
+                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.5-"+System.currentTimeMillis()+".txt");
                 try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(report.getBytes("UTF-8"));}
                 android.media.MediaScannerConnection.scanFile(this,new String[]{file.getAbsolutePath()},new String[]{"text/plain"},null);
                 main.post(()->Toast.makeText(this,t("Saved to Downloads","נשמר בהורדות"),Toast.LENGTH_LONG).show());

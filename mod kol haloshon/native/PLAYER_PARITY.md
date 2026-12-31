@@ -70,3 +70,7 @@ only an automatic non-live non-local video resume under 15 s. Explicit seeks,
 local media, live and audio source/position policies are unchanged. Diagnostics
 show route, actual video dimensions, decoder missing-picture signal and elapsed
 buffering, without identifiers or sources. All QA remains synthetic and fenced.
+
+## 0.1.5 replay route trial
+
+Live → Archive / Replay → Video now exposes a persisted Archive video source preference (Standard by default / Provider resolver). Only public, numeric, already-authorized FileID replay selections can use the same original direct standard FileType=video route established for normal archive records. Server resolution is unknown; neither source claims a guaranteed low resolution. Protected or filename replay uses its original route with clearly marked original-source-only list entries and no fabricated alternatives. Actual live quality and audio are unchanged. A bounded process-relative route trace records attempts, resolution failures and successful activity launch, separately from the resettable decoder event log. No URL, title, ID, exception text or access code is recorded. The prior isolated test remains the upgrade fixture; production untouched.

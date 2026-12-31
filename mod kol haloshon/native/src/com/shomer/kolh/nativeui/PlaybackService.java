@@ -22,14 +22,15 @@ public final class PlaybackService extends Service {
     static boolean hasActiveSession(){return snapshot.id!=0&&snapshot.state!=State.STOPPED&&snapshot.state!=State.COMPLETED;}
     enum State { LOADING, PLAYING, PAUSED, ERROR, COMPLETED, STOPPED }
     static final class Spec {
-        String source,key,title,subtitle,quality,archiveRoute;boolean video,live,local,archive,hd,publicNumericReplay;
+        String source,key,title,subtitle,quality,archiveRoute;boolean video,live,local,archive,hd,publicNumericReplay,replayVideo;
         static Spec get(Intent i)throws IOException{
             Spec s=new Spec();s.source=i.getStringExtra("source");s.key=i.getStringExtra("key");s.title=i.getStringExtra("title");s.subtitle=i.getStringExtra("subtitle");
             s.archive=i.getBooleanExtra("archive",false);s.hd=i.getBooleanExtra("hd",false);s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);String q=i.getStringExtra("quality");s.quality="low".equals(q)||"high".equals(q)?q:"adaptive";
             if(s.source==null||s.key==null||s.key.isEmpty()||s.key.length()>4096||s.title==null||s.title.length()>16384||s.subtitle==null||s.subtitle.length()>16384)throw new IOException("invalid playback selection");
             if(s.local){if(!LegacyStore.localFile(new File(s.source))||s.live)throw new IOException("invalid download");}else if(s.live){if(!LiveHls.matches(s.source,s.key,s.video))throw new IOException("unrecognized live source");}else if(!Provider.trusted(s.source))throw new IOException("unrecognized source");
             s.publicNumericReplay=!s.archive&&!s.local&&!s.live&&s.video&&s.key.matches("[0-9]{4,64}")&&i.getBooleanExtra("publicNumericReplay",false);
-            s.archiveRoute="none";
+            s.replayVideo=!s.archive&&!s.local&&!s.live&&s.video&&(s.publicNumericReplay||i.getBooleanExtra("replayVideo",false));
+            s.archiveRoute=s.replayVideo?"original-replay":"none";
             if(s.archiveVideoAlternate()){
                 if(s.source.equals(Provider.standardArchiveVideoUri(s.key)))s.archiveRoute=Provider.ARCHIVE_STANDARD;
                 else if(Provider.ARCHIVE_HD.equals(i.getStringExtra("archiveRoute"))&&s.archive&&s.hd)s.archiveRoute=Provider.ARCHIVE_HD;

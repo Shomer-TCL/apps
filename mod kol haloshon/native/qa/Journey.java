@@ -70,6 +70,7 @@ public final class Journey extends Instrumentation {
   check(diagnosticValue.equals("io|HTTPS HLS / alias / prepare callback / MediaPlayer 1/-1004"),"live diagnostic redacts alias value and identifies native error");
   fakeFailure(diagnosticValue);awaitText(player,"Connection error");Method details=player.getClass().getDeclaredMethod("errorDetails",String.class);details.setAccessible(true);String displayed=(String)details.invoke(player,diagnosticValue);check(displayed.contains("Connection error")&&displayed.contains("MediaPlayer 1/-1004")&&!displayed.contains("~khl1234"),"visible Details text contains classified redacted native failure");
   checkHostedFallback(true);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  verifyReplaySource();
   checkHlsDecoder("audio");checkHlsDecoder("video");
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
@@ -102,6 +103,36 @@ public final class Journey extends Instrumentation {
   int duration=snapshotInt("duration");check(duration>10000,"synthetic clip length");serviceCommand("seek",duration-1500);awaitText(player,"Finished");
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
+ }
+ void verifyReplaySource()throws Exception{
+  choose(home,"Live shiurim");choose(home,"Mode");check(adapterTitle(home,"Archive video source")&&!adapterTitle(home,"Live video quality"),"replay route choice available before selecting; no false live-quality options");
+  check(!target.getSharedPreferences("ShomerNative",0).contains("archiveReplaySource"),"fresh default standard route without migration");
+  choose(home,"Select shiur");awaitText(home,"Synthetic public replay");
+  ActivityMonitor standard=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Synthetic public replay");Activity std=waitForMonitorWithTimeout(standard,10000);
+  check(std!=null&&"standard".equals(std.getIntent().getStringExtra("archiveRoute"))&&"http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=12345678&FileType=video".equals(std.getIntent().getStringExtra("source")),"public numeric live replay defaults to original standard FileID route");
+  check(!std.getIntent().getBooleanExtra("archive",false)&&std.getIntent().getBooleanExtra("publicNumericReplay",false),"public replay preserves original nonarchive history behavior");
+  key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Archive video source");awaitDialogTitle("Archive video source");check(clickDialogItem("Provider resolver"),"provider resolver selectable before replay");
+  check("resolver".equals(target.getSharedPreferences("ShomerNative",0).getString("archiveReplaySource","")),"replay source preference persisted");
+  choose(home,"Select shiur");awaitText(home,"Synthetic public replay");
+  ActivityMonitor nativeRoute=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic public replay");Activity n=waitForMonitorWithTimeout(nativeRoute,10000);
+  check(n!=null&&"resolver".equals(n.getIntent().getStringExtra("archiveRoute"))&&"https://www.kolhashiurim.com/qa.mp4".equals(n.getIntent().getStringExtra("source")),"explicit previous resolver preserved");
+  sleep(500);key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Try standard video route"),"explicit standard option available on numeric replay");
+  ActivityMonitor switched=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);check(clickDialogItem("Try standard video route"),"physical options switch to standard");
+  Activity alternate=waitForMonitorWithTimeout(switched,10000);check(alternate!=null&&"standard".equals(alternate.getIntent().getStringExtra("archiveRoute")),"numeric replay switched to standard route");
+  sleep(500);Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);String routeLog=(String)report.invoke(null);check(routeLog.contains("switch from=resolver to=standard result=attempt")&&routeLog.contains("switch to=standard result=opened"),"route attempt/result survives new decoder session");
+  check(!routeLog.contains("12345678")&&!routeLog.contains("qa.mp4"),"route trace redacts media identifiers and URI");
+  key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");
+  choose(home,"Synthetic protected replay");awaitDialogTitle("Enter access code");key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected numeric replay still requires access code");
+  ActivityMonitor original=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Synthetic legacy replay");Activity old=waitForMonitorWithTimeout(original,10000);
+  check(old!=null&&!old.getIntent().getBooleanExtra("publicNumericReplay",false)&&"http://mp4.kolhashiurim.com/live/1234/1234file.mp4".equals(old.getIntent().getStringExtra("source")),"noneligible filename replay original route preserved");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(!currentDialogTitle("Try standard video route")&&!currentDialogTitle("Try provider resolver"),"noneligible replay cannot choose invented alternate");
+  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");key(KeyEvent.KEYCODE_BACK);
+  choose(home,"Archive video source");awaitDialogTitle("Archive video source");check(clickDialogItem("Standard (server selects quality)"),"restore standard replay preference");
+  choose(home,"Mode");check(adapterTitle(home,"Live video quality")&&!adapterTitle(home,"Archive video source"),"actual live quality controls preserved");
+  key(KeyEvent.KEYCODE_BACK);
  }
  void verifyArchiveVideoRoute()throws Exception{
   // Synthetic archive fixture has NO HD metadata; all outbound guest traffic is fenced.
@@ -142,7 +173,7 @@ public final class Journey extends Instrumentation {
   check(!log.contains("Synthetic video")&&!log.contains("/sdcard/")&&!log.contains("http://"),"diagnostic excludes source, title and paths");
   key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(clickDialogItem("Export diagnostics"),"direct export action available from player Options");
   File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File[] reports=new File[0];long exportEnd=SystemClock.uptimeMillis()+5000;
-  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.4-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
+  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.5-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
   check(reports!=null&&reports.length==1&&reports[0].length()>0,"real diagnostics TXT exported to Downloads");
   long old=sessionId();int before=snapshotPosition();serviceCommand("recover-video",0);
   long end=SystemClock.uptimeMillis()+10000;while((sessionId()==old||snapshotPosition()<Math.max(0,before-3000))&&SystemClock.uptimeMillis()<end)sleep(200);
@@ -312,6 +343,7 @@ public final class Journey extends Instrumentation {
    else if(operation.startsWith("Search"))data="<SearchTopic><Folder>qa/path</Folder><EnglishSearchName>Example Rabbi</EnglishSearchName><FileName>qa.mp3</FileName></SearchTopic><SearchTopic><Folder>qa/audio</Folder><EnglishSearchName>Synthetic audio-only folder</EnglishSearchName><PromptName>Synthetic audio-only folder</PromptName></SearchTopic>"+file;
    else if(operation.equals("GetNewLiveAudioList2")&&"1".equals(((Map<?,?>)p[1]).get("Hozrim")))data="<string>Synthetic audio replay;12345678;@@@@@@</string>";
    else if(operation.equals("GetNewLiveAudioList2"))data="<string>Synthetic locked;qaAudio4321.mp3;1234</string><string>Synthetic audio alias;~khl4321;@@@@@@</string>";
+   else if(operation.equals("GetLiveVideoListWithAccessCode2")&&"1".equals(((Map<?,?>)p[1]).get("Hozrim")))data="<string>Synthetic public replay;12345678;@@@@@@</string><string>Synthetic protected replay;87654321;1234</string><string>Synthetic legacy replay;1234file.mp4;@@@@@@</string>";
    else if(operation.equals("GetLiveVideoListWithAccessCode2"))data="<string>Synthetic locked;qaVideo1234.mp4;1234</string><string>Synthetic video alias;~khl1234;@@@@@@</string>";
    else throw new AssertionError("unexpected fixture operation "+operation);
    return parse.invoke(null,new ByteArrayInputStream(("<Result>"+data+"</Result>").getBytes("UTF-8")));

@@ -9,11 +9,16 @@ final class PlaybackDiagnostics {
  private static final ArrayDeque<String> events=new ArrayDeque<>();
  private static long begin=SystemClock.elapsedRealtime();
  private static int dropped;
+ private static final ArrayDeque<String> routes=new ArrayDeque<>();
+ private static final long routeBegin=SystemClock.elapsedRealtime();
+ // Separate bounded trace survives decoder/session reset after a user-selected route switch.
+ static synchronized void route(String event){if(routes.size()==32)routes.removeFirst();routes.addLast("+"+(SystemClock.elapsedRealtime()-routeBegin)+"ms "+event);}
  static synchronized void reset(){events.clear();dropped=0;begin=SystemClock.elapsedRealtime();}
  static synchronized void add(String event){if(events.size()==LIMIT){events.removeFirst();dropped++;}events.addLast("+"+(SystemClock.elapsedRealtime()-begin)+"ms "+event);}
  static synchronized String report(){
-  StringBuilder b=new StringBuilder("Kol Haloshon.test 0.1.4 playback diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\nNo titles, URLs, keys, access codes, or paths.\nEvents "+events.size()+"/"+LIMIT+", dropped "+dropped+"\n");
-  for(String e:events)b.append(e).append('\n');return b.toString();
+  StringBuilder b=new StringBuilder("Kol Haloshon.test 0.1.5 playback diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\nNo titles, URLs, keys, access codes, or paths.\nEvents "+events.size()+"/"+LIMIT+", dropped "+dropped+"\n");
+  for(String e:events)b.append(e).append('\n');
+  b.append("\nRecent route actions (process-relative, may precede current playback)\n");for(String e:routes)b.append(e).append('\n');return b.toString();
  }
  private static int number(MediaFormat f,String k){try{return f.getInteger(k);}catch(RuntimeException e){return 0;}}
  private static String mime(MediaFormat f){try{String m=f.getString(MediaFormat.KEY_MIME);return m!=null&&m.matches("(?:video|audio)/[A-Za-z0-9.+_-]{1,60}")?m:"unknown";}catch(RuntimeException e){return "unknown";}}

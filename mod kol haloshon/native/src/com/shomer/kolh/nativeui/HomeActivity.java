@@ -356,8 +356,18 @@ public final class HomeActivity extends Activity {
     private void liveMenuRows(Screen s){s.rows=new ArrayList<>();
         s.rows.add(row("format",t("Format","סוג"),liveVideo?t("Video","וידאו"):t("Audio","אודיו"),()->{liveVideo=!liveVideo;liveMenuRows(s);render();}));
         s.rows.add(row("mode",t("Mode","מצב"),liveReplay?t("Archive / Replay","מאגר"):t("Live now","חיים"),()->{liveReplay=!liveReplay;liveMenuRows(s);render();}));
+        if(liveReplay&&liveVideo)s.rows.add(row("archive-source",t("Archive video source","מקור וידאו מהמאגר"),archiveReplaySourceLabel(),()->archiveReplaySourceChoices(s)));
         s.rows.add(row("select",t("Select shiur","בחר שיעור"),"",this::liveList));
         if(!liveReplay&&liveVideo)s.rows.add(row("quality",t("Live video quality","איכות וידאו חי"),qualityLabel(),()->{getSharedPreferences("ShomerNative",0).edit().putInt("liveVideoQuality",(liveQuality()+1)%3).apply();liveMenuRows(s);render();}));
+    }
+    private String archiveReplaySource(){return Provider.ARCHIVE_NATIVE.equals(getSharedPreferences("ShomerNative",0).getString("archiveReplaySource",Provider.ARCHIVE_STANDARD))?Provider.ARCHIVE_NATIVE:Provider.ARCHIVE_STANDARD;}
+    private String archiveReplaySourceLabel(){return Provider.ARCHIVE_NATIVE.equals(archiveReplaySource())?t("Provider resolver","נתיב שרת"):t("Standard (server selects quality)","רגיל (השרת קובע איכות)");}
+    private void archiveReplaySourceChoices(Screen s){
+        new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Archive video source","מקור וידאו מהמאגר"))
+            .setItems(new String[]{t("Standard (server selects quality)","רגיל (השרת קובע איכות)"),t("Provider resolver","נתיב שרת")},(d,w)->{
+                getSharedPreferences("ShomerNative",0).edit().putString("archiveReplaySource",w==0?Provider.ARCHIVE_STANDARD:Provider.ARCHIVE_NATIVE).apply();
+                if(curr()==s){liveMenuRows(s);render();}
+            }).setNegativeButton(t("Back","חזור"),null).show();
     }
     private void liveList(){
         boolean v=liveVideo,replay=liveReplay,lang=he;Screen s=new Screen("live-list",replay?t("Live archive","מאגר"):t("Live now","שיעורים חיים"));s.refresh=()->load(s,()->{
@@ -366,7 +376,7 @@ public final class HomeActivity extends Activity {
                 rows.add(row("live-error",t("Could not load broadcasts","לא ניתן לטעון שידורים"),e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Provider unavailable • Retry","השרת אינו זמין • נסה שוב"),s.refresh));
                 rows.add(otherLiveFormat(v));return rows;
             }
-            for(Provider.Live x:listings){if(Provider.unnamedLive(x.title))continue;rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו")),()->{
+            for(Provider.Live x:listings){if(Provider.unnamedLive(x.title))continue;rows.add(row("live:"+x.id,x.title,(x.locked()?t("Access code required • ","קוד גישה • "):"")+(v?t("Video","וידאו"):t("Audio","אודיו"))+(v&&replay?Provider.publicNumericVideoReplay(x)?" • "+archiveReplaySourceLabel():" • "+t("Original source only","מקור מקורי בלבד"):""),()->{
                 if(x.locked())input(t("Enter access code","קוד גישה"),"",true,code->{if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}playLive(x,code);});else playLive(x,"");
             }));}if(rows.isEmpty()){
                 rows.add(row("none",t("No named broadcasts available","אין שידורים מזוהים"),t("Refresh list","רענן רשימה"),s.refresh));
@@ -460,10 +470,16 @@ public final class HomeActivity extends Activity {
         if(!x.accepts(code)){notice(t("Invalid access code","קוד שגוי"));return;}
         if(!x.replay&&(x.locked()||!LiveHls.supported(x.id))){hostedLive(x,code);return;}
         Screen s=curr();final int quality=liveQuality();
-        busy(s,()->{String uri=provider.liveUri(x,code);return x.video&&!x.replay?provider.liveVideoChoice(uri,quality,VideoCapabilities::check):LiveHls.Choice.adaptive(uri);},
+        final boolean eligible=Provider.publicNumericVideoReplay(x);final boolean replayVideo=x.video&&x.replay;final String route=eligible?archiveReplaySource():"original-replay";
+        busy(s,()->{if(replayVideo)PlaybackDiagnostics.route("select route="+route+" eligible="+eligible+" result=attempt");
+            try{String uri=eligible?provider.archiveVideoUri(x.id,false,route):provider.liveUri(x,code);
+                if(replayVideo)PlaybackDiagnostics.route("select route="+route+" result=resolved");
+                return x.video&&!x.replay?provider.liveVideoChoice(uri,quality,VideoCapabilities::check):LiveHls.Choice.adaptive(uri);
+            }catch(Exception e){if(replayVideo)PlaybackDiagnostics.route("select route="+route+" result=failed");throw e;}},
             choice->{if(choice.uri==null&&!x.replay){hostedLive(x,code);return;}
                 Intent p=playerIntent(choice.uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false,choice.actual);
-                if(Provider.publicNumericVideoReplay(x))p.putExtra("publicNumericReplay",true).putExtra("archiveRoute",Provider.ARCHIVE_NATIVE);
+                if(replayVideo)p.putExtra("replayVideo",true);
+                if(eligible)p.putExtra("publicNumericReplay",true).putExtra("archiveRoute",route);
                 startActivity(p);},mediaIo);
     }
 
