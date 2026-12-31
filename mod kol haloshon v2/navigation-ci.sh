@@ -19,7 +19,7 @@ cleanup() {
      echo 'Failure diagnostic: AndroidRuntime error log (isolated synthetic guest)' >&2
      timeout 15s "$base/sdk/platform-tools/adb" -s emulator-5560 logcat -b crash -d -s AndroidRuntime:E 2>/dev/null | tail -n 100 >&2 || true
      # Only screenshots explicitly written by the isolated synthetic fixture.
-     for pic in failure home-light home-dark native-options-selection native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
+     for pic in failure home-light home-dark native-options-selection native-page-controls drawer-scroll route-results settings-dark player-dark pdf-dark; do
        timeout 8s "$base/sdk/platform-tools/adb" -s emulator-5560 pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png" >/dev/null 2>&1 || true
      done
    fi
@@ -288,7 +288,7 @@ fence
 sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
 mv "$proof/kolh2-0.0.3-unsigned-candidate.apk" "$proof/kolh2-0.0.3-unsigned-tested.apk"
 (cd "$proof"; sha256sum kolh2-0.0.3-unsigned-tested.apk > candidate.sha256)
-for pic in home-light home-dark native-options-selection native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
+for pic in home-light home-dark native-options-selection native-page-controls drawer-scroll route-results settings-dark player-dark pdf-dark; do
  "$ADB" pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png"
 done
 sha256sum "$base/work/prior.apk" >> "$proof/baseline.txt"

@@ -263,8 +263,18 @@ public final class Journey extends Instrumentation{
             for(int i=0;i<9;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
             check("true".equals(val("document.querySelector('#pane').scrollTop>0",w)),"nested scroll container actually scrolls with physical Down");
             key(KeyEvent.KEYCODE_DPAD_CENTER);check("true".equals(val("window.hit>=4&&!window.bad",w)),"later nested item activates without background click");screenshot("drawer-scroll");
-            val("history.pushState({},'', '/he/regularSite/search/app');true",w);
+            val("history.pushState({},'', '/he/regularSite/search/app');document.body.innerHTML=\"<button id='resultrow' style='display:block' onclick='window.routeHit=1'>Search result</button>\";window.routeHit=0;true",w);
             check("none".equals(selected(w)),"same-document route resets stale selection");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);check("button".equals(selected(w)),"new search-results route receives fresh logical selection");
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("1".equals(val("window.routeHit",w)),"provider original action on new results route delivered");screenshot("route-results");
+            val("document.querySelector('#resultrow').remove();document.body.innerHTML=\"<button id='newrow' style='display:block' onclick='window.routeHit=2'>New result</button>\";true",w);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);check("button".equals(selected(w)),"reactive DOM replacement without route change reselects live control");
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("2".equals(val("window.routeHit",w)),"newly inserted original action delivered after replacement");
+            option(0);waitSelection("New result");
+            val("history.pushState({},'', '/he/regularSite/lesson/app');document.body.innerHTML=\"<button id='lessonrow' style='display:block' onclick='window.routeHit=3'>Lesson detail</button>\";true",w);
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("2".equals(val("window.routeHit",w)),"native chooser cannot activate stale action after same-document route change");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);check("button".equals(selected(w)),"lesson-detail route receives fresh selection after stale chooser");
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("3".equals(val("window.routeHit",w)),"actual lesson-detail original action delivered");
             // Native theme and diagnostic actions remain accessible when the
             // options list itself scrolls on a 240x320 keypad screen.
             chooseTheme(5,2);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark theme persisted by physical keys");screenshot("home-dark");

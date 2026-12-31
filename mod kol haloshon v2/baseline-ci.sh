@@ -260,7 +260,7 @@ grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
 fence
 sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
 cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.3-unsigned-tested.apk"
-for pic in home-light home-dark native-options-selection native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
+for pic in home-light home-dark native-options-selection native-page-controls drawer-scroll route-results settings-dark player-dark pdf-dark; do
  "$ADB" pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png"
 done
 sha256sum "$base/work/merged.apk" "$base/work/renamed.apk" "$base/work/no-google.apk" >> "$proof/baseline.txt"
