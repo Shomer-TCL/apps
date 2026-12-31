@@ -246,7 +246,7 @@ PYPDF
 uid=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh2 | tr -d '\r')
 "$ADB" shell "mkdir -p /data/data/com.shomer.kolh2/files; cp /data/local/tmp/qa-video.mp4 /data/local/tmp/qa-pages.pdf /data/data/com.shomer.kolh2/files/; chown -R $uid:$uid /data/data/com.shomer.kolh2/files; restorecon -R /data/data/com.shomer.kolh2/files"
 fence
-timeout 240s "$ADB" shell am instrument -w com.shomer.kolh2.qa/com.shomer.kolh2.qa.Journey | tee "$proof/diagnostic.txt"
+timeout 240s "$ADB" shell am instrument -w -r com.shomer.kolh2.qa/com.shomer.kolh2.qa.Journey | tee "$proof/diagnostic.txt"
 grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/diagnostic.txt"
 grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
 fence
