@@ -61,6 +61,17 @@ java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.Provide
 grep -F 'PASS 108 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
+# Keep only the exact unsigned candidate and unmistakable unverified build receipt.
+# A red run's artifact cannot be substituted for the existing green-only proof.
+mkdir -p "$RUNNER_TEMP/kol-native-build-only"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-build-only/NOT-RELEASE-unsigned.apk"
+python3 - "$RUNNER_TEMP/kol-native-build-only" <<'PYBUILD'
+import sys, pathlib, hashlib, json, os
+out=pathlib.Path(sys.argv[1]); apk=out/'NOT-RELEASE-unsigned.apk'
+proof={'source_commit':os.environ['GITHUB_SHA'],'package':'com.shomer.kolh.test','version':'0.1.6','version_code':7,'size':apk.stat().st_size,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'host_build_verified':True,'native_verification':False,'release_ready':False,'status':'BUILD_ONLY_NATIVE_UNVERIFIED_DO_NOT_SIGN_OR_PUBLISH'}
+(out/'BUILD-ONLY.json').write_text(json.dumps(proof,indent=2)+'\n')
+PYBUILD
+
 # Build the test-only instrumentation APK from its separate source; this is never exported.
 mkdir "$base/work/qa-classes" "$base/work/qa-dex"
 javac -source 8 -target 8 -cp "$platform" -d "$base/work/qa-classes" "$src/qa/Journey.java"

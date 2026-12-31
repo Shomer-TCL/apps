@@ -125,24 +125,24 @@ public final class Journey extends Instrumentation {
   ActivityMonitor standard=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic public replay");Activity std=waitForMonitorWithTimeout(standard,10000);
   check(std!=null&&"standard".equals(std.getIntent().getStringExtra("archiveRoute"))&&"http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=12345678&FileType=video".equals(std.getIntent().getStringExtra("source")),"public numeric live replay defaults to original standard FileID route");
-  check(!std.getIntent().getBooleanExtra("archive",false)&&std.getIntent().getBooleanExtra("publicNumericReplay",false),"public replay preserves original nonarchive history behavior");
+  check(!std.getIntent().getBooleanExtra("archive",false)&&std.getIntent().getBooleanExtra("publicNumericReplay",false),"public replay preserves original nonarchive history behavior");awaitForeground(std,"standard public replay");
   sleep(500);fakeFailure("unsupported");awaitText(std,"Standard failed");Method standardDetails=std.getClass().getDeclaredMethod("errorDetails",String.class);standardDetails.setAccessible(true);check(((String)standardDetails.invoke(std,"unsupported")).contains("Standard source failed"),"standard source error has explicit route-specific label");
   key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Archive video source");awaitDialogTitle("Archive video source");check(clickDialogItem("Provider resolver"),"provider resolver selectable before replay");
   check("resolver".equals(target.getSharedPreferences("ShomerNative",0).getString("archiveReplaySource","")),"replay source preference persisted");
   choose(home,"Select shiur");awaitText(home,"Synthetic public replay");
   ActivityMonitor nativeRoute=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic public replay");Activity n=waitForMonitorWithTimeout(nativeRoute,10000);
-  check(n!=null&&"resolver".equals(n.getIntent().getStringExtra("archiveRoute"))&&"https://www.kolhashiurim.com/qa.mp4".equals(n.getIntent().getStringExtra("source")),"explicit previous resolver preserved");
+  check(n!=null&&"resolver".equals(n.getIntent().getStringExtra("archiveRoute"))&&"https://www.kolhashiurim.com/qa.mp4".equals(n.getIntent().getStringExtra("source")),"explicit previous resolver preserved");awaitForeground(n,"resolver replay player");
   sleep(500);key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Try standard video route"),"explicit standard option available on numeric replay");
   ActivityMonitor switched=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);check(clickDialogItem("Try standard video route"),"physical options switch to standard");
-  Activity alternate=waitForMonitorWithTimeout(switched,10000);check(alternate!=null&&"standard".equals(alternate.getIntent().getStringExtra("archiveRoute")),"numeric replay switched to standard route");
+  Activity alternate=waitForMonitorWithTimeout(switched,10000);check(alternate!=null&&"standard".equals(alternate.getIntent().getStringExtra("archiveRoute")),"numeric replay switched to standard route");awaitForeground(alternate,"switched replay player");
   sleep(500);Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);String routeLog=(String)report.invoke(null);check(routeLog.contains("switch from=resolver to=standard result=attempt")&&routeLog.contains("switch to=standard result=opened"),"route attempt/result survives new decoder session");
   check(!routeLog.contains("12345678")&&!routeLog.contains("qa.mp4"),"route trace redacts media identifiers and URI");
   key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");
   choose(home,"Synthetic protected replay");awaitDialogTitle("Enter access code");key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected numeric replay still requires access code");
   ActivityMonitor original=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic legacy replay");Activity old=waitForMonitorWithTimeout(original,10000);
-  check(old!=null&&!old.getIntent().getBooleanExtra("publicNumericReplay",false)&&"http://mp4.kolhashiurim.com/live/1234/1234file.mp4".equals(old.getIntent().getStringExtra("source")),"noneligible filename replay original route preserved");
+  check(old!=null&&!old.getIntent().getBooleanExtra("publicNumericReplay",false)&&"http://mp4.kolhashiurim.com/live/1234/1234file.mp4".equals(old.getIntent().getStringExtra("source")),"noneligible filename replay original route preserved");awaitForeground(old,"legacy replay player");
   key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(!currentDialogTitle("Try standard video route")&&!currentDialogTitle("Try provider resolver"),"noneligible replay cannot choose invented alternate");
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Archive video source");awaitDialogTitle("Archive video source");check(clickDialogItem("Standard (server selects quality)"),"restore standard replay preference");
@@ -152,18 +152,18 @@ public final class Journey extends Instrumentation {
  void verifyArchiveVideoRoute()throws Exception{
   // Synthetic archive fixture has NO HD metadata; all outbound guest traffic is fenced.
   ActivityMonitor primary=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
-  choose(home,"Play video");Activity p=waitForMonitorWithTimeout(primary,10000);check(p!=null,"archive standard-route player opened");
+  choose(home,"Play video");Activity p=waitForMonitorWithTimeout(primary,10000);check(p!=null,"archive standard-route player opened");awaitForeground(p,"standard archive player");
   check("http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=qa.mp3&FileType=video".equals(p.getIntent().getStringExtra("source"))&&"standard".equals(p.getIntent().getStringExtra("archiveRoute")),"default archive video uses original standard FileType=video route with no HD flag");
   key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Try provider resolver"),"previous provider resolver accessible inside default video player");
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Play video");
   ActivityMonitor alternate=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Play video (alternate source)");awaitDialogTitle("Alternate video source");check(clickDialogItem("Provider resolver"),"alternate resolver explicitly selectable in archive details");
-  Activity q=waitForMonitorWithTimeout(alternate,10000);check(q!=null,"mocked previous resolver player opened");
+  Activity q=waitForMonitorWithTimeout(alternate,10000);check(q!=null,"mocked previous resolver player opened");awaitForeground(q,"resolver archive player");
   check("https://www.kolhashiurim.com/qa.mp4".equals(q.getIntent().getStringExtra("source"))&&"resolver".equals(q.getIntent().getStringExtra("archiveRoute")),"exact prior native archive resolver route preserved");
   key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Try standard video route"),"standard route always offered even without HD flag");
   ActivityMonitor switched=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   check(clickDialogItem("Try standard video route"),"standard route switch explicitly reachable");
-  Activity r=waitForMonitorWithTimeout(switched,10000);check(r!=null&&"standard".equals(r.getIntent().getStringExtra("archiveRoute")),"explicit alternate switch uses standard route");
+  Activity r=waitForMonitorWithTimeout(switched,10000);check(r!=null&&"standard".equals(r.getIntent().getStringExtra("archiveRoute")),"explicit alternate switch uses standard route");awaitForeground(r,"switched archive player");
   key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Play video");
  }
  void verifyVideoDiagnostics()throws Exception{
