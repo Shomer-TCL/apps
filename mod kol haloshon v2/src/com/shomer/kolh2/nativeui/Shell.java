@@ -208,7 +208,6 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             // needed to enter edit mode; actual text/caret keys then go to
             // the original WebView and Done/Back exits without leaving the site.
             String op=ok(k)?"ok":k==19?"up":k==20?"down":k==21?"left":"right";
-            if(!webEditable)w.requestFocus();
             portal.send(w,op,p.accent,this::webState);
         }
         void pageControls(){

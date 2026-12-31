@@ -96,7 +96,7 @@ public final class Diagnostics {
     public static void media(String action,boolean result){log("media_action="+action+" handled="+result);}
     private static String known(String value,String... allowed){for(String a:allowed)if(a.equals(value))return a;return "unknown";}
     private static int bounded(JSONObject j,String key,int low,int high){return Math.max(low,Math.min(high,j.optInt(key,low)));}
-    public static void navUnavailable(String reason){log("navigation result="+known(reason,"queue-full","unavailable"));}
+    public static void navUnavailable(String reason){log("navigation result="+known(reason,"queue-full","unavailable","window-inactive"));}
     public static void navigation(String action,JSONObject j,boolean routeChanged){
         // Never log raw JSON. Explicit categories and bounded integers only;
         // labels in the transient native chooser are ignored completely.

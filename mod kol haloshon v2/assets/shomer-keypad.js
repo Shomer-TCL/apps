@@ -106,7 +106,7 @@
     // the same button, but retain explicitly nested independent controls.
     const filtered=all.filter(e=>!(kind(e)==='control'&&!e.matches('[role=option],[role=treeitem]')&&
       e.parentElement&&e.parentElement.closest('button,a[href],[role=button],[role=link]')));
-    return {all:filtered, visible:filtered.filter(reachable), modal:scope!==document, capped:raw.length===LIMIT};
+    return {all:filtered, visible:filtered.filter(reachable), modal:current.mode==='modal',scope:current.mode,capped:raw.length===LIMIT};
   }
   function buildOverlay(){
     if(overlay&&overlay.isConnected)return;
@@ -124,7 +124,7 @@
     s.setProperty('left',(r.left+inset)+'px','important');s.setProperty('top',(r.top+inset)+'px','important');
     s.setProperty('width',Math.max(2,r.right-r.left-2*inset)+'px','important');
     s.setProperty('height',Math.max(2,r.bottom-r.top-2*inset)+'px','important');
-    s.setProperty('border','2px solid '+accent,'important');s.setProperty('box-shadow','inset 0 0 0 1px white','important');
+    s.setProperty('border','3px solid '+accent,'important');s.setProperty('box-shadow','inset 0 0 0 1px white','important');
   }
   function scheduleDraw(){if(!scheduled){scheduled=true;requestAnimationFrame(draw);}}
   document.addEventListener('scroll',scheduleDraw,true);window.addEventListener('resize',scheduleDraw);

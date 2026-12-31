@@ -19,11 +19,11 @@ final class PortalNav {
     private static String source;
     private final Activity a;
     private final ArrayDeque<Action> queue=new ArrayDeque<>();
-    private boolean busy,closed;
+    private boolean busy,closed,waiting;
     private static final int MAX_QUEUE=8;
     PortalNav(Activity a){this.a=a;}
     private static final class Action {
-        final WebView view;final String op,color;final int arg,token;final Reply reply;
+        final WebView view;final String op,color;final int arg,token;final Reply reply;int focusWaits;
         Action(WebView view,String op,int arg,int token,int accent,Reply reply){
             this.view=view;this.op=op;this.arg=arg;this.token=token;this.color=String.format(java.util.Locale.US,"#%06x",accent&0xffffff);this.reply=reply;
         }
@@ -35,7 +35,7 @@ final class PortalNav {
         }catch(Exception ignored){}
         return source;
     }
-    void pause(){queue.clear();}
+    void pause(){queue.clear();waiting=false;}
     void close(){closed=true;pause();}
     void send(WebView w,String op,int accent,Reply done){send(w,op,0,0,accent,done);}
     void send(WebView w,String op,int arg,int token,int accent,Reply done){
@@ -46,7 +46,18 @@ final class PortalNav {
         queue.addLast(new Action(w,op,arg,token,accent,done));pump();
     }
     private void pump(){
-        if(busy||closed||queue.isEmpty())return;Action c=queue.removeFirst();
+        if(busy||waiting||closed||queue.isEmpty())return;Action c=queue.peekFirst();
+        boolean focusAction="ok".equals(c.op)||"search".equals(c.op)||"choose".equals(c.op)||"up".equals(c.op)||"down".equals(c.op)||"left".equals(c.op)||"right".equals(c.op);
+        // A native chooser may just have dismissed. Wait for its original
+        // Activity window before requesting the WebView's native focus, then
+        // invoke DOM focus. Never re-request native focus AFTER the DOM edit
+        // target is focused: WebView159 resets the browser focus in that case.
+        if(focusAction&&!c.view.hasWindowFocus()){
+            if(c.focusWaits++<8){waiting=true;c.view.postDelayed(()->{waiting=false;pump();},40);return;}
+            queue.removeFirst();Diagnostics.navUnavailable("window-inactive");if(c.reply!=null)c.reply.result(null);pump();return;
+        }
+        queue.removeFirst();
+        if(focusAction&&!c.view.hasFocus())c.view.requestFocus();
         String src=program();
         if(src==null||!Diagnostics.providerPage(c.view.getUrl())){Diagnostics.navUnavailable("unavailable");if(c.reply!=null)c.reply.result(null);pump();return;}
         busy=true;String page=c.view.getUrl();
@@ -76,7 +87,17 @@ final class PortalNav {
         if(w==null)return;
         InputMethodManager imm=(InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE);
         if(imm==null)return;
-        if(show){w.requestFocus();w.post(()->imm.showSoftInput(w,InputMethodManager.SHOW_IMPLICIT));}
-        else imm.hideSoftInputFromWindow(w.getWindowToken(),0);
+        if(show){
+            android.content.res.Configuration config=a.getResources().getConfiguration();
+            boolean hardware=config.keyboard!=android.content.res.Configuration.KEYBOARD_NOKEYS&&
+                config.keyboard!=android.content.res.Configuration.KEYBOARD_UNDEFINED&&
+                config.hardKeyboardHidden!=android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES;
+            // Keypad hardware uses the original WebView input connection;
+            // don't force a redundant on-screen keyboard or reset its focus.
+            // Touch-only configurations may still use the normal IME.
+            if(!hardware&&w.hasFocus()&&w.hasWindowFocus())w.post(()->{
+                if(w.hasFocus()&&w.hasWindowFocus())imm.showSoftInput(w,InputMethodManager.SHOW_IMPLICIT);
+            });
+        }else imm.hideSoftInputFromWindow(w.getWindowToken(),0);
     }
 }

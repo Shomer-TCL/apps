@@ -243,6 +243,7 @@ public final class Journey extends Instrumentation{
             key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);check("2".equals(val("window.hit||0",w)),"role without tabindex activates and search did not trap keys");
             key(KeyEvent.KEYCODE_DPAD_UP);check("search".equals(selected(w)),"Up returns to search");
             key(KeyEvent.KEYCODE_DPAD_CENTER);check("true".equals(val("document.activeElement.id==='q'",w)),"explicit physical OK enters search");
+            waitFor(400);check("true".equals(val("document.activeElement.id==='q'&&JSON.parse(window.__shomerKeypad3.run('inspect',0,0,'#1b57b0')).editing",w)),"DOM edit focus remains stable after native keyboard connection");
             check(has(home,"Done"),"native footer exposes Done in edit mode");
             key(KeyEvent.KEYCODE_MOVE_END);key(KeyEvent.KEYCODE_A);
             check("true".equals(val("document.querySelector('#q').value!=='PRIVATE_NAV_INPUT'",w)),"physical text key reaches original field while editing");
@@ -252,7 +253,8 @@ public final class Journey extends Instrumentation{
             check("2".equals(val("window.hit||0",w)),"external anchor cannot be activated");
             option(0);waitSelection("First control");screenshot("native-page-controls");key(KeyEvent.KEYCODE_DPAD_CENTER);
             check("1".equals(val("window.hit||0",w)),"native Page controls chooses actual visible original item");
-            option(1);check("true".equals(val("document.activeElement.id==='q'",w)),"Search field action opens unique semantic field");key(KeyEvent.KEYCODE_SOFT_RIGHT);
+            option(1);check("true".equals(val("document.activeElement.id==='q'",w)),"Search field action opens unique semantic field after native menu dismiss");
+            key(KeyEvent.KEYCODE_BACK);check("false".equals(val("document.activeElement.id==='q'",w))&&has(home,"Back"),"physical Back exits editing without leaving page");
             load(w,"<html><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0}button{display:block;width:198px;height:32px;margin:2px}#drawer{position:fixed;top:0;left:0;bottom:0;width:92%;background:white;z-index:100}#pane{height:105px;overflow-y:auto}</style>"+
                 "<button id='background' onclick='window.bad=1'>Background</button><div id='drawer'><input type='search' placeholder='Search fixture' style='height:26px;width:190px'>"+
                 "<button onclick=\"document.querySelector('#drawer').remove()\">Close</button><div id='pane'><button onclick='window.hit=1'>Item 1</button><button onclick='window.hit=2'>Item 2</button><button onclick='window.hit=3'>Item 3</button><button onclick='window.hit=4'>Item 4</button><button onclick='window.hit=5'>Item 5</button><button onclick='window.hit=6'>Item 6</button><button onclick='window.hit=7'>Item 7</button></div></div></html>");
