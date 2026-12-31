@@ -50,14 +50,48 @@ mkdir -p "$base/work"
 curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/apps/releases/download/kol-halashon-v2-v0.0.2/shomer-kol-haloshon-v2-0.0.2.apk -o "$base/work/prior.apk"
 printf '%s  %s\n' f236a900e010a0c80ae46ac985fa423e5a76dc0e2927949fe14244d92de4b1d5 "$base/work/prior.apk" | sha256sum -c
 "$bt/apksigner" verify --min-sdk-version 29 --print-certs "$base/work/prior.apk" | grep -F '10e9ff9c5eab7e2a12b56eb0a92a012848c3e1953c7ae1a9941cdde2809e3eda'
-unset GH_TOKEN
 curl -fsSL --retry 2 --max-time 180 https://dl.google.com/android/repository/platform-30_r03.zip -o platform.zip
 printf '%s  %s\n' f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d84e platform.zip | sha256sum -c
 unzip -q platform.zip -d "$base/sdk"
 platform="$base/sdk/android-11/android.jar"
-curl -fsSL --retry 2 --max-time 120 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$base/work/ecj.jar"
-curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
-python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/apktool.jar" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
+if [[ "${RETEST_ARTIFACT:-}" == 18305757633 ]]; then
+  # Immutable failed-fixture run retained the exact candidate. Reuse it
+  # unchanged; do not rebuild/sign anything with the production key.
+  repo=Shomer-TCL/apps
+  source=8cae05d914eccf8170b7fd41ec24bdde63a6c6dd
+  run=52905780460
+  expected=84cab61e8d9d183b888497d97b732cf41649159093a4a07f147ca1ae1e470037
+  test -n "${GH_TOKEN:-}"
+  gh api "repos/$repo/actions/artifacts/18305757633" > "$base/work/retest-artifact.json"
+  jq -e --arg source "$source" --argjson run "$run"     '.id==18305757633 and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$source and .name=="kol-v2-navigation-proof-8cae05d914eccf8170b7fd41ec24bdde63a6c6dd-1"' "$base/work/retest-artifact.json" >/dev/null
+  mkdir -p "$base/work/retained"
+  gh run download "$run" -R "$repo" -n "kol-v2-navigation-proof-$source-1" -D "$base/work/retained"
+  (cd "$base/work/retained"; sha256sum -c candidate.sha256)
+  printf '%s  %s\n' "$expected" "$base/work/retained/kolh2-0.0.3-unsigned-candidate.apk" | sha256sum -c
+  grep -Fx "source_commit=$source" "$base/work/retained/baseline.txt"
+  grep -Fx 'PASS reassembled original engine round-trip: all classes/methods bytecode text unchanged except two verified guards' "$base/work/retained/baseline.txt"
+  grep -Fx 'PASS unchanged prior runtime entries: 586' "$base/work/retained/baseline.txt"
+  # Check this retest has only fixture/workflow/docs changes relative to the
+  # exact retained build. Public source, no GitHub credential needed.
+  git -C "$src" fetch --no-tags origin "$source"
+  git -C "$src" diff --name-only "$source" HEAD > "$base/work/retest-paths"
+  python3 - "$base/work/retest-paths" <<'PYFIXTURE'
+from pathlib import Path
+import sys
+allowed={'.github/workflows/kol-halashon.yml','mod kol haloshon v2/navigation-ci.sh','mod kol haloshon v2/qa/Journey.java','mod kol haloshon v2/NAVIGATION-003.md'}
+actual=set(Path(sys.argv[1]).read_text().splitlines())
+assert actual<=allowed,actual-allowed
+print('PASS retest source differs only in fixture, workflow, docs:',sorted(actual))
+PYFIXTURE
+  cp "$base/work/retained/kolh2-0.0.3-unsigned-candidate.apk" "$base/work/diagnostic.apk"
+  echo "PASS reused exact candidate $expected from prior run $run source $source artifact18305757633, no APK rebuild" | tee -a "$proof/baseline.txt"
+else
+  test -z "${RETEST_ARTIFACT:-}"
+  curl -fsSL --retry 2 --max-time 120 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$base/work/ecj.jar"
+  curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
+  python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/apktool.jar" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
+fi
+unset GH_TOKEN
 cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.3-unsigned-candidate.apk"
 (cd "$proof"; sha256sum kolh2-0.0.3-unsigned-candidate.apk > candidate.sha256)
 mkdir "$base/work/qa-classes" "$base/work/qa-dex"

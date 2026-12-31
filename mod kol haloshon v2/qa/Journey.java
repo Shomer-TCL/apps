@@ -7,6 +7,11 @@ import android.os.*;
 import android.provider.MediaStore;
 import android.view.*;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebResourceError;
+import android.graphics.Bitmap;
 import android.widget.*;
 import java.io.*;
 import java.util.concurrent.*;
@@ -14,7 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Offline instrumentation only; generated test fixtures and synthetic HTML. */
 public final class Journey extends Instrumentation{
-    int checks;Activity activity;boolean prior;
+    int checks;Activity activity;boolean prior;int fixtureNumber;WebViewClient originalClient;
     @Override public void onCreate(Bundle args){super.onCreate(args);prior="prior".equals(args.getString("phase"));start();}
     void check(boolean pass,String label){if(!pass)throw new AssertionError(label);checks++;System.out.println("KOL2_QA_PASS "+label);}
     void waitFor(long ms){SystemClock.sleep(ms);waitForIdleSync();}
@@ -125,11 +130,65 @@ public final class Journey extends Instrumentation{
         for(int i=0;i<selection;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
         waitSelection(rows[selection]);key(KeyEvent.KEYCODE_DPAD_CENTER);
     }
-    void load(WebView w,String html){
-        runOnMainSync(()->w.loadDataWithBaseURL("https://www.kolhalashon.com/he/regularSite/home/app",html,"text/html","UTF-8",null));waitFor(1500);
+    void load(WebView w,String html)throws Exception{
+        // WebView159 can give synthetic loadDataWithBaseURL a special history
+        // entry/origin. Use an actual ordinary provider-origin document URL,
+        // with the HTML served solely by a temporary instrumentation client.
+        // Every resource is intercepted; the emulator network fence is also
+        // verified by the runner. Original production callbacks are delegated.
+        final String url="https://www.kolhalashon.com/he/regularSite/home/app?shomer_qa="+(++fixtureNumber);
+        runOnMainSync(()->{
+            w.stopLoading();
+            if(originalClient==null)originalClient=w.getWebViewClient();
+            final WebViewClient delegate=originalClient;
+            w.setWebViewClient(new WebViewClient(){
+                WebResourceResponse fixture(String request,boolean main){
+                    String body=main&&url.equals(request)?html:"";
+                    return new WebResourceResponse(main&&url.equals(request)?"text/html":"text/plain","UTF-8",new ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                }
+                @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+                    delegate.shouldInterceptRequest(view,request);return fixture(request.getUrl().toString(),request.isForMainFrame());
+                }
+                @Override public WebResourceResponse shouldInterceptRequest(WebView view,String request){
+                    delegate.shouldInterceptRequest(view,request);return fixture(request,url.equals(request));
+                }
+                @Override public void onPageStarted(WebView view,String request,Bitmap icon){delegate.onPageStarted(view,request,icon);}
+                @Override public void onPageFinished(WebView view,String request){delegate.onPageFinished(view,request);}
+                @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return delegate.shouldOverrideUrlLoading(view,request);}
+                @Override public boolean shouldOverrideUrlLoading(WebView view,String request){return delegate.shouldOverrideUrlLoading(view,request);}
+                @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){delegate.onReceivedError(view,request,error);}
+                @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response){delegate.onReceivedHttpError(view,request,response);}
+            });
+            w.loadUrl(url);
+        });
+        long end=SystemClock.uptimeMillis()+8000;boolean ready=false;
+        do{
+            AtomicReference<Boolean> exact=new AtomicReference<>();
+            runOnMainSync(()->exact.set(url.equals(w.getUrl())));
+            if(Boolean.TRUE.equals(exact.get())&&"true".equals(val("location.protocol==='https:'&&location.hostname==='www.kolhalashon.com'&&document.readyState==='complete'&&!!document.body",w))){ready=true;break;}
+            waitFor(200);
+        }while(SystemClock.uptimeMillis()<end);
+        check(ready,"synthetic fixture loaded at exact ordinary first-party URL and JS origin");
+        waitFor(500);
     }
     String selected(WebView w)throws Exception{
         return val("JSON.parse(window.__shomerKeypad3.run('inspect',0,0,'#1b57b0')).selected",w).replace("\"","");
+    }
+    String failureNavigationProof(){
+        // Only the app's already redacted navigation/physical-key categories.
+        // The isolated fixture never exposes provider or personal content.
+        try{
+            Class<?> cls=Class.forName("com.shomer.kolh2.nativeui.Diagnostics",false,getTargetContext().getClassLoader());
+            java.lang.reflect.Field f=cls.getDeclaredField("events");f.setAccessible(true);
+            java.util.ArrayList<String> lines=new java.util.ArrayList<>();
+            synchronized(cls){for(Object entry:(Iterable<?>)f.get(null)){
+                String line=String.valueOf(entry);
+                if(line.contains(" navigation action=")||line.contains(" navigation inventory")||line.contains(" navigation result=")||line.contains(" physical_key="))lines.add(line);
+            }}
+            StringBuilder b=new StringBuilder();
+            for(int i=Math.max(0,lines.size()-36);i<lines.size();i++)b.append(lines.get(i)).append('\n');
+            return b.toString();
+        }catch(Throwable ignored){return "Navigation proof unavailable\n";}
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
@@ -174,7 +233,8 @@ public final class Journey extends Instrumentation{
             check("object".equals(val("typeof window.AndroidPdfViewer",w).replace("\"","")),"PDF bridge preserved");
             check("object".equals(val("typeof window.AndroidBlobDownload",w).replace("\"","")),"blob bridge preserved");
             key(KeyEvent.KEYCODE_DPAD_DOWN);
-            check("button".equals(selected(w)),"actual physical Down selects first semantic control");
+            String selectedRole=selected(w);
+            check("button".equals(selectedRole),"actual physical Down selects first semantic control (observed "+(selectedRole.matches("[a-z-]{1,24}")?selectedRole:"unavailable")+")");
             check("true".equals(val("JSON.parse(window.__shomerKeypad3.run('inspect',0,0,'#1b57b0')).total===4",w)),"nested decorative tabindex does not create duplicate stop");
             check("true".equals(val("Array.from(document.documentElement.children).some(e=>e.style.pointerEvents==='none'&&e.style.display==='block')",w)),"visible focus outline rendered");screenshot("home-light");
             key(KeyEvent.KEYCODE_DPAD_CENTER);check("1".equals(val("window.hit||0",w)),"physical OK activates original handler");
@@ -234,6 +294,6 @@ public final class Journey extends Instrumentation{
             key(KeyEvent.KEYCODE_DPAD_CENTER);check(pages.get().getSelectedItemPosition()==1,"physical OK turns PDF page");finish(pdf);
             result.putString("stream","PASS "+checks+" Android offline diagnostic checks\n");
             finish(Activity.RESULT_OK,result);
-        }catch(Throwable t){try{screenshot("failure");}catch(Throwable ignored){}result.putString("stream","FAIL "+checks+" checks: "+t.getClass().getSimpleName()+": "+t.getMessage()+"\n");finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable t){try{screenshot("failure");}catch(Throwable ignored){}result.putString("stream","FAIL "+checks+" checks: "+t.getClass().getSimpleName()+": "+t.getMessage()+"\n"+failureNavigationProof());finish(Activity.RESULT_CANCELED,result);}
     }
 }

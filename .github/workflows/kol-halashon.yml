@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ inputs.input_asset_id != '965819222' && inputs.input_asset_id != '975006206' && inputs.input_asset_id != 'kolv2-navigation' }}
+    if: ${{ inputs.input_asset_id != '965819222' && inputs.input_asset_id != '975006206' && inputs.input_asset_id != 'kolv2-navigation' && inputs.input_asset_id != 'kolv2-navigation-retest' }}
     name: Exact package-only rebuild and offline Android 11 launch
     permissions:
       contents: write
@@ -127,8 +127,11 @@ jobs:
         run: rm -f "$RUNNER_TEMP/kol-v2-input.xapk"
 
   kol-v2-navigation:
-    if: ${{ inputs.input_asset_id == 'kolv2-navigation' }}
+    if: ${{ inputs.input_asset_id == 'kolv2-navigation' || inputs.input_asset_id == 'kolv2-navigation-retest' }}
     name: Android 11 240x320 native keypad and ordinary app upgrade
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -149,6 +152,8 @@ jobs:
       - name: Verify pinned previous APK and test exact new candidate offline
         env:
           MODERN_WEBVIEW: '1'
+          RETEST_ARTIFACT: ${{ inputs.input_asset_id == 'kolv2-navigation-retest' && '18305757633' || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: bash 'mod kol haloshon v2/navigation-ci.sh'
       - name: Retain QA candidate and synthetic proof, including failure evidence
         if: ${{ always() }}
