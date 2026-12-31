@@ -176,7 +176,7 @@ public final class HomeActivity extends Activity {
             PlaybackDiagnostics.checkpoint();
             new Thread(()->{try{
                 File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
-                File file=new File(dir,"Kol-Haloshon-"+(previous?"previous":"session")+"-0.1.6-"+System.currentTimeMillis()+".txt");
+                File file=new File(dir,"Kol-Haloshon-"+(previous?"previous":"session")+"-0.1.7-"+System.currentTimeMillis()+".txt");
                 try(FileOutputStream out=new FileOutputStream(file)){out.write(report.getBytes("UTF-8"));}
                 android.media.MediaScannerConnection.scanFile(this,new String[]{file.getAbsolutePath()},new String[]{"text/plain"},null);
                 main.post(()->{if(!closed)notice(t("Saved to Downloads","נשמר בהורדות"));});

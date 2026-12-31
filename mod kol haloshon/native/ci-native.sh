@@ -58,7 +58,7 @@ printf '%s  %s\n' f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633d
 mkdir "$base/work/host"
 javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/src/com/shomer/kolh/nativeui/Provider.java" "$src/src/com/shomer/kolh/nativeui/PlaybackPolicy.java" "$src/src/com/shomer/kolh/nativeui/LiveHls.java" "$src/src/com/shomer/kolh/nativeui/HostedRoute.java" "$src/stubs/com/khl/kiosk/FileData.java" "$src/stubs/com/khl/kiosk/FolderData.java" "$src/tests/android/util/Xml.java" "$src/tests/com/shomer/kolh/nativeui/ProviderTest.java"
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
-grep -F 'PASS 108 synthetic provider contract checks' "$base/work/host-proof.txt"
+grep -F 'PASS 116 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 build_source_commit="$GITHUB_SHA"
 if [[ -n "${KOL_RETAINED_ARTIFACT:-}" ]]; then
@@ -81,7 +81,7 @@ import sys, pathlib, json, zipfile, hashlib, os
 z=zipfile.ZipFile(sys.argv[1]); assert sorted(z.namelist())==['BUILD-ONLY.json','NOT-RELEASE-unsigned.apk']
 receipt=json.loads(z.read('BUILD-ONLY.json')); data=z.read('NOT-RELEASE-unsigned.apk')
 assert receipt['source_commit']==os.environ['KOL_RETAINED_SOURCE']
-assert receipt['package']=='com.shomer.kolh.test' and receipt['version']=='0.1.6' and receipt['version_code']==7
+assert receipt['package']=='com.shomer.kolh.test' and receipt['version']=='0.1.7' and receipt['version_code']==8
 assert receipt['host_build_verified'] is True and receipt['native_verification'] is False and receipt['release_ready'] is False
 assert len(data)==receipt['size'] and hashlib.sha256(data).hexdigest()==receipt['candidate_sha256']
 pathlib.Path(sys.argv[2]).write_bytes(data)
@@ -100,7 +100,7 @@ cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-build-only/NO
 python3 - "$RUNNER_TEMP/kol-native-build-only" <<'PYBUILD'
 import sys, pathlib, hashlib, json, os
 out=pathlib.Path(sys.argv[1]); apk=out/'NOT-RELEASE-unsigned.apk'
-proof={'source_commit':os.environ['KOL_BUILD_SOURCE_COMMIT'],'fixture_commit':os.environ['GITHUB_SHA'],'package':'com.shomer.kolh.test','version':'0.1.6','version_code':7,'size':apk.stat().st_size,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'host_build_verified':True,'native_verification':False,'release_ready':False,'status':'BUILD_ONLY_NATIVE_UNVERIFIED_DO_NOT_SIGN_OR_PUBLISH'}
+proof={'source_commit':os.environ['KOL_BUILD_SOURCE_COMMIT'],'fixture_commit':os.environ['GITHUB_SHA'],'package':'com.shomer.kolh.test','version':'0.1.7','version_code':8,'size':apk.stat().st_size,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'host_build_verified':True,'native_verification':False,'release_ready':False,'status':'BUILD_ONLY_NATIVE_UNVERIFIED_DO_NOT_SIGN_OR_PUBLISH'}
 (out/'BUILD-ONLY.json').write_text(json.dumps(proof,indent=2)+'\n')
 PYBUILD
 
@@ -230,15 +230,15 @@ printf '%s  %s\n' 49df320febd4612f6616e3abcd9a13831cdc2c2f002238873eb8f6cdf4ca96
 "$ADB" shell dumpsys package com.shomer.kolh | grep -F 'versionCode=2 '
 "$ADB" shell 'mkdir -p /data/data/com.shomer.kolh/files /sdcard/Music/KolHalashon /sdcard/Movies/KolHalashon; echo stable-private > /data/data/com.shomer.kolh/files/upgrade-sentinel; echo stable-public > /sdcard/Music/KolHalashon/.upgrade.txt; echo stable-public > /sdcard/Movies/KolHalashon/.upgrade.txt'
 # Upgrade exact previous release payload under the same disposable test signer.
-curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/releases/releases/download/com.shomer.kolh.test-0.1.5/shomer-kol-haloshon-test-0.1.5.apk -o "$base/previous-test.apk"
-printf '%s  %s\n' f1ff303d2cc48689a3294d0af81cb3d3b392544715eb1218bb4cc2c222ed79b5 "$base/previous-test.apk" | sha256sum -c
+curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/releases/releases/download/com.shomer.kolh.test-0.1.6/shomer-kol-haloshon-test-0.1.6.apk -o "$base/previous-test.apk"
+printf '%s  %s\n' 4c1c1354b61f9d726d12666c19bde88f956279e16269bc03662758c5fb5e0d2c "$base/previous-test.apk" | sha256sum -c
 "$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/previous-test-disposable.apk" "$base/previous-test.apk"
 "$ADB" install -g "$base/previous-test-disposable.apk"
-"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=6 '
+"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=7 '
 "$ADB" shell 'mkdir -p /data/data/com.shomer.kolh.test/files; echo previous-test > /data/data/com.shomer.kolh.test/files/upgrade-sentinel'
 "$ADB" install -r -g "$base/native-test.apk"
 "$ADB" shell cat /data/data/com.shomer.kolh.test/files/upgrade-sentinel | grep -Fx previous-test
-"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=7 '
+"$ADB" shell dumpsys package com.shomer.kolh.test | grep -F 'versionCode=8 '
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
 "$ADB" shell pm path com.shomer.kolh.test | grep -F package:
 "$ADB" shell 'mkdir -p /sdcard/Music/KolHalashon.debug /sdcard/Movies/KolHalashon.debug; echo debug-sentinel > /sdcard/Music/KolHalashon.debug/debug.txt; echo debug-sentinel > /sdcard/Movies/KolHalashon.debug/debug.txt'
@@ -311,14 +311,14 @@ fence
 "$ADB" shell cat /sdcard/Movies/KolHalashon/.upgrade.txt | grep -Fx stable-public
 echo "Trial isolation: production and debug sentinels preserved; guest fenced."
 mkdir -p "$RUNNER_TEMP/kol-native-proof"
-cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-0.1.6-test-unsigned.apk"
+cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-proof/shomer-kol-native-0.1.7-test-unsigned.apk"
 python3 - "$base" "$RUNNER_TEMP/kol-native-proof" <<'PY3'
 import hashlib,json,os,re,sys
 from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
-apk=out/'shomer-kol-native-0.1.6-test-unsigned.apk'
+apk=out/'shomer-kol-native-0.1.7-test-unsigned.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'build_source_commit':os.environ['KOL_BUILD_SOURCE_COMMIT'],'version':'0.1.6','package':'com.shomer.kolh.test','debug_side_by_side_verified':True,'stable_isolation_verified':True,'version_code':7,'legacy_dex_resource_identity_only':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':108,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'build_source_commit':os.environ['KOL_BUILD_SOURCE_COMMIT'],'version':'0.1.7','package':'com.shomer.kolh.test','debug_side_by_side_verified':True,'stable_isolation_verified':True,'version_code':8,'legacy_dex_resource_identity_only':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':116,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3

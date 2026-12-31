@@ -22,7 +22,7 @@ public final class PlaybackService extends Service {
     static boolean hasActiveSession(){return snapshot.id!=0&&snapshot.state!=State.STOPPED&&snapshot.state!=State.COMPLETED;}
     enum State { LOADING, PLAYING, PAUSED, ERROR, COMPLETED, STOPPED }
     static final class Spec {
-        String source,key,title,subtitle,quality,archiveRoute;boolean video,live,local,archive,hd,publicNumericReplay,replayVideo;
+        String source,key,title,subtitle,quality,archiveRoute;int requestedPosition=-1;boolean video,live,local,archive,hd,publicNumericReplay,replayVideo;
         static Spec get(Intent i)throws IOException{
             Spec s=new Spec();s.source=i.getStringExtra("source");s.key=i.getStringExtra("key");s.title=i.getStringExtra("title");s.subtitle=i.getStringExtra("subtitle");
             s.archive=i.getBooleanExtra("archive",false);s.hd=i.getBooleanExtra("hd",false);s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);String q=i.getStringExtra("quality");s.quality="low".equals(q)||"high".equals(q)?q:"adaptive";
@@ -36,8 +36,10 @@ public final class PlaybackService extends Service {
                 else if(Provider.ARCHIVE_HD.equals(i.getStringExtra("archiveRoute"))&&s.archive&&s.hd)s.archiveRoute=Provider.ARCHIVE_HD;
                 else s.archiveRoute=Provider.ARCHIVE_NATIVE;
             }
+            if(s.recordedHostedEligible())s.requestedPosition=i.getIntExtra("hostedResumePosition",-1);
             return s;
         }
+        boolean recordedHostedEligible(){return archiveVideoAlternate()&&key.matches("[0-9]{4,64}");}
         boolean archiveVideoAlternate(){return (archive||publicNumericReplay)&&video&&!local&&!live;}
         String display(){return subtitle.isEmpty()?title:subtitle+", "+title;}
         boolean same(Spec x){return x!=null&&key.equals(x.key)&&source.equals(x.source)&&video==x.video&&live==x.live&&local==x.local;}
@@ -131,10 +133,11 @@ public final class PlaybackService extends Service {
         if(!force&&request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
         save(false);releasePlayer();clearSleep();speedPercent=100;surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
         final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=!answered;focusResume=false;ringResume=ringing&&wantPlay;state=State.LOADING;buffering=false;errorReason="";duration=0;width=0;height=0;rendered=false;videoUnconfirmed=false;frameCheckDone=false;playStart=0;bufferStart=0;diagnosticTick=0;
-        PlaybackDiagnostics.add("start video="+request.video+" live="+request.live+" local="+request.local+" quality="+request.quality+" archive_route="+request.archiveRoute);
+        PlaybackDiagnostics.add("start video="+request.video+" live="+request.live+" local="+request.local+" quality="+request.quality+" archive_route="+request.archiveRoute+(!request.live&&!request.local&&request.video?" source_kind="+Provider.recordedSourceKind(request.source):""));
         Integer immediate;
         synchronized(recentPositions){immediate=recentPositions.get(request.key);}
-        pos=request.live?0:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
+        final int hostedResume=request.requestedPosition;request.requestedPosition=-1;
+        pos=request.live?0:hostedResume>=0?hostedResume:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
         String stage="decoder setup";
         try{
             player=new MediaPlayer();MediaPlayer p=player;
@@ -142,7 +145,7 @@ public final class PlaybackService extends Service {
             if(request.video&&surface!=null)p.setDisplay(surface);
             p.setOnVideoSizeChangedListener((m,w,h)->{if(matches(m,token)){width=w;height=h;PlaybackDiagnostics.add("video_size="+w+"x"+h+" resolution="+PlaybackPolicy.resolution(w,h));publish();}});
             p.setOnPreparedListener(m->{if(!matches(m,token))return;clearPrepareWatchdog();prepared=true;buffering=false;PlaybackDiagnostics.add("prepared");PlaybackDiagnostics.add(PlaybackDiagnostics.tracks(m));
-                try{duration=Math.max(0,m.getDuration());int saved=pos;pos=PlaybackPolicy.startupPosition(request.live,request.video,request.local,saved,duration);
+                try{duration=Math.max(0,m.getDuration());int saved=pos;pos=hostedResume>=0&&duration>0?Math.min(hostedResume,Math.max(0,duration-1)):PlaybackPolicy.startupPosition(request.live,request.video,request.local,saved,duration);if(hostedResume>=0)PlaybackDiagnostics.add("hosted_return_resume target_ms="+pos);
                     if(saved!=pos)PlaybackDiagnostics.add("startup_resume_skipped saved_ms="+saved+" start_ms="+pos);
                     if(!request.live&&pos>0&&duration>0){PlaybackDiagnostics.add("startup_resume_exact target_ms="+pos);seek(pos);}}
                 catch(RuntimeException err){duration=0;pos=0;}

@@ -78,18 +78,14 @@ jobs:
       - name: Verify native candidate entirely offline in guest
         env:
           KOL_CACHE: ${{ runner.temp }}/kol-public-downloads
-          KOL_RETAINED_ARTIFACT: ${{ startsWith(github.event.head_commit.message, 'Retest 0.1.6 retained build') && '18343595676' || '' }}
-          KOL_RETAINED_ARCHIVE_SHA: "5809b396ebd1b5745dd905243b76fe55efb0887dcc111b35b42d2d65c75da820"
-          KOL_RETAINED_SOURCE: "2bd465b8e8ca5118b2b13a0e6597ac2f79db2b08"
-          KOL_ACTION_TOKEN: ${{ startsWith(github.event.head_commit.message, 'Retest 0.1.6 retained build') && github.token || '' }}
         run: bash 'mod kol haloshon/native/ci-native.sh'
       - name: Upload synthetic-tested unsigned review candidate only
         if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: kol-native-0.1.6-test-review-${{ github.sha }}-${{ github.run_attempt }}
+          name: kol-native-0.1.7-test-review-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-0.1.6-test-unsigned.apk
+            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-0.1.7-test-unsigned.apk
             ${{ runner.temp }}/kol-native-proof/proof.json
           if-no-files-found: error
           retention-days: 7

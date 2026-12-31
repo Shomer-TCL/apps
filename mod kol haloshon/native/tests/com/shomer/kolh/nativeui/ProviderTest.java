@@ -117,6 +117,15 @@ public final class ProviderTest {
   expect(parse("<Response/>").rows.isEmpty(),"empty results");
   expect(parse("<Files><FileName>qa&amp;safe.mp3</FileName></Files>").rows.get(0).get("FileName").equals("qa&safe.mp3"),"entity decoding");
   boolean dtd=false;try{Provider.parse(new ByteArrayInputStream("<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///not-read'>]><x><FileName>&e;</FileName></x>".getBytes(StandardCharsets.UTF_8)));}catch(Exception rejected){dtd=true;}expect(dtd,"DTD rejected before entity access");
+  String hostedReplay=HostedRoute.recorded("12345678",23000,true),hostedArchive=HostedRoute.recorded("12345678",23000,false);
+  expect(hostedReplay.equals("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=12345678&Position=23000&FileType=Video&Live=true&LiveArchive=True"),"exact original replay hosted flags and millisecond position");
+  expect(hostedArchive.equals("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=12345678&Position=23000&FileType=Video"),"exact ordinary archive hosted route without live flags");
+  expect(HostedRoute.initial(hostedReplay,true,"replay")&&HostedRoute.initial(hostedArchive,true,"archive"),"recorded hosted route exact allowlist");
+  expect(!HostedRoute.initial(hostedReplay,true,"archive")&&!HostedRoute.initial(hostedArchive,true,"replay")&&!HostedRoute.initial(hostedReplay,true),"never confuse actual live, archive, replay modes");
+  expect(!HostedRoute.initial(hostedReplay+"&AccessCode=1234",true,"replay")&&!HostedRoute.initial(hostedReplay.replace("api.kolhalashon.com","evil.invalid"),true,"replay"),"reject additional parameters and non-provider host");
+  boolean badHostedId=false;try{HostedRoute.recorded("1234file.mp4",0,true);}catch(IOException e){badHostedId=true;}expect(badHostedId,"no hosted route for legacy or otherwise ineligible replay");
+  boolean badHostedPosition=false;try{HostedRoute.recorded("12345678",-1,false);}catch(IOException e){badHostedPosition=true;}expect(badHostedPosition&&!HostedRoute.initial(hostedReplay.replace("23000","2147483648"),true,"replay"),"recorded hosted timestamp validated");
+  expect(Provider.recordedSourceKind("https://www.kolhashiurim.com/qa.mp4?secret=1").equals("mp4-uri")&&Provider.recordedSourceKind(master).equals("manifest-uri")&&Provider.recordedSourceKind(Provider.standardArchiveVideoUri("12345678")).equals("download-handler"),"source category classifies URI only without exposing IDs or query");
   System.out.println("PASS "+checks+" synthetic provider contract checks (no network or playback)");
  }
 }

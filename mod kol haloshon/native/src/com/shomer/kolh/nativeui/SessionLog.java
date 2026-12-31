@@ -63,7 +63,7 @@ final class SessionLog {
     }
     static synchronized void checkpoint(){schedule(true);}
     private static String utc(long value){java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("yyyy-MM-dd\'T\'HH:mm:ss.SSS\'Z\'",java.util.Locale.US);f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));return f.format(new java.util.Date(value));}
-    private static String header(long started){return "Kol Haloshon.test 0.1.6 (7) whole-app diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\nSession opened UTC: "+utc(started)+"\nNo titles, URLs, keys, access codes, search text, or paths.\n";}
+    private static String header(long started){return "Kol Haloshon.test 0.1.7 (8) whole-app diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\nSession opened UTC: "+utc(started)+"\nNo titles, URLs, keys, access codes, search text, or paths.\n";}
     static synchronized String report(){
         StringBuilder b=new StringBuilder(header(startedWall)).append("Report generated UTC: ").append(utc(System.currentTimeMillis())).append("\nEvents ").append(events.size()).append('/').append(LIMIT).append(", dropped ").append(dropped)
             .append("\nPrivate persistence: ").append(storageError?"write problem observed":"enabled").append("\n\n");

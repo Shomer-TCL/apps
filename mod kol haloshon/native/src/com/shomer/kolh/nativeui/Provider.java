@@ -257,6 +257,15 @@ final class Provider {
         else value=API+"Downloads/DownloadByFileID.aspx?FileID="+id+(video?(!download&&d.HD?"&FileType=hd":"&FileType=video"):"");
         if(!trusted(value))throw new IOException("provider returned an unsupported media route");return value;
     }
+    static String recordedSourceKind(String source){
+        if(!trusted(source))return "unknown";
+        try{String path=new URI(source).getPath().toLowerCase(Locale.ROOT);
+            if(path.endsWith(".mp4"))return "mp4-uri";
+            if(path.endsWith(".m3u8"))return "manifest-uri";
+            if(path.endsWith("/downloadbyfileid.aspx"))return "download-handler";
+            return "other-uri";
+        }catch(Exception e){return "unknown";}
+    }
     static String standardArchiveVideoUri(String key)throws IOException{
         if(key==null||key.isEmpty()||key.length()>4096)throw new IOException("invalid archive record");
         String uri=API+"Downloads/DownloadByFileID.aspx?FileID="+encode(key)+"&FileType=video";

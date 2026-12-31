@@ -108,10 +108,10 @@ public final class Journey extends Instrumentation {
  void verifyWholeSession()throws Exception{
   Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);String log=(String)report.invoke(null);
   check(log.contains("app session opened")&&log.contains("screen enter=home")&&log.contains("screen enter=live-list")&&log.contains("native player created")&&log.contains("hosted player created")&&log.contains("switch from=resolver to=standard result=attempt")&&log.contains("first_video_frame"),"whole-app log retains opening, navigation, hosted and multiple playback/route events");
-  check(log.contains("Session opened UTC:")&&log.contains("Report generated UTC:")&&log.contains("0.1.6 (7)"),"diagnostics self-identifies build and timestamps");
+  check(log.contains("Session opened UTC:")&&log.contains("Report generated UTC:")&&log.contains("0.1.7 (7)"),"diagnostics self-identifies build and timestamps");
   check(!log.contains("Synthetic lecture")&&!log.contains("Synthetic video")&&!log.contains("12345678")&&!log.contains("http://")&&!log.contains("qa.mp3")&&!log.contains("search=sample"),"whole-session log excludes private titles ids search and URLs");
   key(KeyEvent.KEYCODE_F1);choose(home,"Export diagnostics");
-  File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File exported=awaitLogFile(downloads,"Kol-Haloshon-session-0.1.6-");
+  File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File exported=awaitLogFile(downloads,"Kol-Haloshon-session-0.1.7-");
   check(exported!=null&&readLog(exported).contains("app session opened"),"current whole-app session export available from Home options");
   for(int i=0;i<6&&!home.isFinishing();i++)key(KeyEvent.KEYCODE_BACK);sleep(1400);
   File disk=new File(target.getFilesDir(),"diagnostic-current.log");check(disk.isFile()&&readLog(disk).contains("app home closed")&&readLog(disk).contains("first_video_frame"),"physical Back closes app; private checkpoint retains whole session");
@@ -138,6 +138,7 @@ public final class Journey extends Instrumentation {
   Activity alternate=waitForMonitorWithTimeout(switched,10000);check(alternate!=null&&"standard".equals(alternate.getIntent().getStringExtra("archiveRoute")),"numeric replay switched to standard route");awaitForeground(alternate,"switched replay player");
   sleep(500);Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);String routeLog=(String)report.invoke(null);check(routeLog.contains("switch from=resolver to=standard result=attempt")&&routeLog.contains("switch to=standard result=opened"),"route attempt/result survives new decoder session");
   check(!routeLog.contains("12345678")&&!routeLog.contains("qa.mp4"),"route trace redacts media identifiers and URI");
+  Activity restoredNative=verifyRecordedHosted(alternate);awaitForeground(restoredNative,"returned native player");
   key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");
   choose(home,"Synthetic protected replay");awaitDialogTitle("Enter access code");key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected numeric replay still requires access code");
   ActivityMonitor original=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
@@ -148,6 +149,43 @@ public final class Journey extends Instrumentation {
   choose(home,"Archive video source");awaitDialogTitle("Archive video source");check(clickDialogItem("Standard (server selects quality)"),"restore standard replay preference");
   choose(home,"Mode");check(adapterTitle(home,"Live video quality")&&!adapterTitle(home,"Archive video source"),"actual live quality controls preserved");
   key(KeyEvent.KEYCODE_BACK);
+ }
+ Activity verifyRecordedHosted(Activity nativePlayer)throws Exception{
+  // Fixture only: the authorized numeric replay was selected via Home and the
+  // guest cannot fetch provider media. Simulate a saved native VOD time.
+  Object svc=server();Field wf=svc.getClass().getDeclaredField("work");wf.setAccessible(true);Handler w=(Handler)wf.get(svc);
+  Field pf=svc.getClass().getDeclaredField("pos");pf.setAccessible(true);Method publish=svc.getClass().getDeclaredMethod("publish");publish.setAccessible(true);
+  java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> error=new AtomicReference<>();
+  w.post(()->{try{pf.setInt(svc,23000);publish.invoke(svc);}catch(Throwable t){error.set(t);}finally{ready.countDown();}});check(ready.await(3,java.util.concurrent.TimeUnit.SECONDS)&&error.get()==null,"synthetic native recorded timestamp seeded");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Open hosted player"),"authorized numeric replay exposes hosted fallback");
+  ActivityMonitor hm=addMonitor("com.shomer.kolh.nativeui.HostedPlayerActivity",null,false);check(clickDialogItem("Open hosted player"),"open dedicated recorded hosted player");
+  Activity hosted=waitForMonitorWithTimeout(hm,10000);check(hosted!=null,"hosted recorded activity opened");awaitForeground(hosted,"recorded hosted player");
+  String page=hosted.getIntent().getStringExtra("page");
+  check(page.equals("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=12345678&Position=23000&FileType=Video&Live=true&LiveArchive=True"),"exact original hosted replay URI with retained timestamp");
+  Field webField=hosted.getClass().getDeclaredField("web"),failedField=hosted.getClass().getDeclaredField("pageFailed");webField.setAccessible(true);failedField.setAccessible(true);
+  android.webkit.WebView web=(android.webkit.WebView)webField.get(hosted);
+  // No network media. A synthetic provider-origin document verifies DOM control
+  // wiring independently of actual provider player/codec compatibility.
+  String html="<html><body><video id='m'></video><script>var m=document.getElementById('m');var pos=23,p=true;Object.defineProperties(m,{currentTime:{get:function(){return pos},set:function(v){pos=v}},duration:{get:function(){return 120}},readyState:{get:function(){return 4}},paused:{get:function(){return p}},seekable:{get:function(){return {length:1,start:function(){return 0},end:function(){return 120}}}}});m.play=function(){p=false;return Promise.resolve()};m.pause=function(){p=true};window.qaReady=true;</script></body></html>";
+  runOnMainSync(()->{try{web.stopLoading();failedField.setBoolean(hosted,false);web.loadDataWithBaseURL(page,html,"text/html","UTF-8",page);}catch(Exception t){throw new RuntimeException(t);}});
+  long deadline=SystemClock.uptimeMillis()+8000;String js="";while(SystemClock.uptimeMillis()<deadline){js=hostedEval(web,"Boolean(window.qaReady)");if("true".equals(js))break;sleep(200);}check("true".equals(js),"synthetic hosted document ready");
+  runOnMainSync(()->{try{failedField.setBoolean(hosted,false);}catch(Exception e){throw new RuntimeException(e);}});
+  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(400);check("48".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"hosted physical right seeks recorded media");
+  key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(400);check("false".equals(hostedEval(web,"document.getElementById('m').paused")),"hosted physical OK toggles playback");
+  key(KeyEvent.KEYCODE_DPAD_UP);sleep(300);check(!textExists(hosted,"Synthetic public replay"),"hosted video fullscreen hides title");
+  key(KeyEvent.KEYCODE_DPAD_UP);key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);check(hosted.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"hosted video physical rotate");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Hosted player options");check(currentDialogTitle("Go to time")&&currentDialogTitle("Start over")&&currentDialogTitle("Return to native player") ,"hosted recorded controls and native return exposed");
+  check(clickDialogItem("Start over"),"hosted recorded restart action");sleep(400);check("0".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"hosted start over seeks to beginning");
+  awaitForeground(hosted,"hosted restart resumed");key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(400);check("25".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"hosted right seek works after restart");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Hosted player options");
+  ActivityMonitor nm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);check(clickDialogItem("Return to native player"),"explicit native return action");
+  Activity returned=waitForMonitorWithTimeout(nm,10000);check(returned!=null&&returned.getIntent().getIntExtra("hostedResumePosition",-1)==25000&&"standard".equals(returned.getIntent().getStringExtra("archiveRoute")),"return native retains sampled timestamp and same authorized source");
+  return returned;
+ }
+ String hostedEval(android.webkit.WebView web,String script)throws Exception{
+  java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);AtomicReference<String> result=new AtomicReference<>("");
+  runOnMainSync(()->web.evaluateJavascript(script,r->{result.set(r);latch.countDown();}));
+  return latch.await(3,java.util.concurrent.TimeUnit.SECONDS)?result.get():"";
  }
  void verifyArchiveVideoRoute()throws Exception{
   // Synthetic archive fixture has NO HD metadata; all outbound guest traffic is fenced.
@@ -188,7 +226,7 @@ public final class Journey extends Instrumentation {
   check(!log.contains("Synthetic video")&&!log.contains("/sdcard/")&&!log.contains("http://"),"diagnostic excludes source, title and paths");
   key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(clickDialogItem("Export diagnostics"),"direct export action available from player Options");
   File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File[] reports=new File[0];long exportEnd=SystemClock.uptimeMillis()+5000;
-  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.6-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
+  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.7-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
   check(reports!=null&&reports.length==1&&reports[0].length()>0,"real diagnostics TXT exported to Downloads");
   long old=sessionId();int before=snapshotPosition();serviceCommand("recover-video",0);
   long end=SystemClock.uptimeMillis()+10000;while((sessionId()==old||snapshotPosition()<Math.max(0,before-3000))&&SystemClock.uptimeMillis()<end)sleep(200);
@@ -371,7 +409,7 @@ public final class Journey extends Instrumentation {
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
   Method previous=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("previousReport");previous.setAccessible(true);String restored="";long logEnd=SystemClock.uptimeMillis()+6000;while(SystemClock.uptimeMillis()<logEnd){restored=(String)previous.invoke(null);if(restored.contains("app home closed"))break;sleep(100);}
   check(restored.contains("app session opened")&&restored.contains("app home closed")&&restored.contains("first_video_frame")&&restored.contains("switch from=resolver to=standard"),"whole previous session restored after process death");
-  awaitForeground(home,"reopened Home");sleep(600);for(int retry=0;retry<3&&!adapterTitle(home,"Export previous diagnostics");retry++){key(KeyEvent.KEYCODE_F1);sleep(350);}check(adapterTitle(home,"Export previous diagnostics"),"reopened Home physical Options exposes previous export");choose(home,"Export previous diagnostics");File previousFile=awaitLogFile(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),"Kol-Haloshon-previous-0.1.6-");check(previousFile!=null&&readLog(previousFile).contains("app home closed"),"previous session exported from Home after reopening");
+  awaitForeground(home,"reopened Home");sleep(600);for(int retry=0;retry<3&&!adapterTitle(home,"Export previous diagnostics");retry++){key(KeyEvent.KEYCODE_F1);sleep(350);}check(adapterTitle(home,"Export previous diagnostics"),"reopened Home physical Options exposes previous export");choose(home,"Export previous diagnostics");File previousFile=awaitLogFile(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),"Kol-Haloshon-previous-0.1.7-");check(previousFile!=null&&readLog(previousFile).contains("app home closed"),"previous session exported from Home after reopening");
   // The export follows the current screen, not necessarily the root. Use the real physical Back action to return to root before the legacy resume journey.
   for(int back=0;back<4&&!adapterTitle(home,"Downloads");back++){awaitForeground(home,"return from previous export");key(KeyEvent.KEYCODE_BACK);sleep(300);}
   check(adapterTitle(home,"Downloads"),"reopened Home root reachable after previous export");choose(home,"Downloads");choose(home,"Audio QA");ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);

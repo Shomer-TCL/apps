@@ -195,7 +195,7 @@ public final class PlayerActivity extends Activity {
         PlaybackService.Snapshot ss=PlaybackService.snapshot;java.util.List<String> items=new java.util.ArrayList<>();java.util.List<Runnable> actions=new java.util.ArrayList<>();
         items.add(t("Play / Pause","נגן / השהה"));actions.add(()->act("toggle",0));
         items.add(t("Export diagnostics","ייצוא אבחון"));actions.add(this::exportDiagnostics);
-        if(expected.live&&LiveHls.matches(expected.source,expected.key,expected.video)){items.add(t("Open hosted player","פתח נגן מקורי"));actions.add(this::openHostedFallback);}
+        if(expected.live&&LiveHls.matches(expected.source,expected.key,expected.video)||expected.recordedHostedEligible()){items.add(t("Open hosted player","פתח נגן מקורי"));actions.add(this::openHostedFallback);}
         if(expected.archiveVideoAlternate()){
             if(!Provider.ARCHIVE_STANDARD.equals(expected.archiveRoute)){items.add(t("Try standard video route","נסה נתיב וידאו רגיל"));actions.add(()->switchArchiveVideo(Provider.ARCHIVE_STANDARD));}
             if(!Provider.ARCHIVE_NATIVE.equals(expected.archiveRoute)){items.add(t("Try provider resolver","נסה מקור שרת"));actions.add(()->switchArchiveVideo(Provider.ARCHIVE_NATIVE));}
@@ -264,7 +264,7 @@ public final class PlayerActivity extends Activity {
             try{
                 java.io.File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                 if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
-                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.6-"+System.currentTimeMillis()+".txt");
+                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.7-"+System.currentTimeMillis()+".txt");
                 try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(report.getBytes("UTF-8"));}
                 android.media.MediaScannerConnection.scanFile(this,new String[]{file.getAbsolutePath()},new String[]{"text/plain"},null);
                 main.post(()->Toast.makeText(this,t("Saved to Downloads","נשמר בהורדות"),Toast.LENGTH_LONG).show());
@@ -276,16 +276,22 @@ public final class PlayerActivity extends Activity {
         if(req==781&&grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)exportDiagnostics();
     }
     private void openHostedFallback(){
-        if(!expected.live||!LiveHls.matches(expected.source,expected.key,expected.video))return;
+        final boolean recorded=expected.recordedHostedEligible();
+        if(!recorded&&(!expected.live||!LiveHls.matches(expected.source,expected.key,expected.video)))return;
         PlaybackService.Snapshot current=PlaybackService.snapshot;
         if(current.spec!=null&&!expected.same(current.spec))return;
         try{
-            String page=HostedRoute.fromId(expected.key,expected.video);
-            if(current.id!=0)PlaybackService.command(current.id,"stop",0);
+            int position=recorded?Math.max(0,current.pos):0;
+            String mode=recorded?(expected.publicNumericReplay?"replay":"archive"):"live";
+            String page=recorded?HostedRoute.recorded(expected.key,position,expected.publicNumericReplay):HostedRoute.fromId(expected.key,expected.video);
+            Intent hosted=new Intent(this,HostedPlayerActivity.class).putExtra("page",page).putExtra("title",expected.title).putExtra("video",expected.video).putExtra("hostedMode",mode).putExtra("hostedPosition",position);
+            if(recorded){Bundle selection=new Bundle();selection.putString("source",expected.source);selection.putString("key",expected.key);selection.putString("title",expected.title);selection.putString("subtitle",expected.subtitle);selection.putBoolean("video",true);selection.putBoolean("archive",expected.archive);selection.putBoolean("hd",expected.hd);selection.putString("archiveRoute",expected.archiveRoute);selection.putBoolean("publicNumericReplay",expected.publicNumericReplay);selection.putBoolean("replayVideo",expected.replayVideo);selection.putString("quality",expected.quality);hosted.putExtra("nativeReturn",selection);}
+            PlaybackDiagnostics.route("open hosted mode="+mode+" position_ms="+position+" result=attempt");
+            if(!recorded&&current.id!=0)PlaybackService.command(current.id,"stop",0);
             closed=true;cancelPress();
-            startActivity(new Intent(this,HostedPlayerActivity.class).putExtra("page",page).putExtra("title",expected.title).putExtra("video",expected.video));
+            startActivity(hosted);PlaybackDiagnostics.route("open hosted mode="+mode+" result=opened");
             finish();
-        }catch(Exception e){closed=false;Toast.makeText(this,t("Player unavailable","הנגן אינו זמין"),Toast.LENGTH_SHORT).show();}
+        }catch(Exception e){PlaybackDiagnostics.route("open hosted result=failed");closed=false;Toast.makeText(this,t("Player unavailable","הנגן אינו זמין"),Toast.LENGTH_SHORT).show();}
     }
     private void seekDialog(){
         EditText edit=new EditText(this);edit.setSingleLine(true);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT);edit.setHint("mm:ss");
