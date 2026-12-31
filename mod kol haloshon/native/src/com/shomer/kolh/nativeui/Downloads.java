@@ -24,7 +24,7 @@ final class Downloads {
   File root=LegacyStore.root(video);File destination=new File(new File(root,folder),filename);
   if(!LegacyStore.inside(destination,root))throw new IOException("invalid download destination");
   if(destination.exists())throw new Duplicate();
-  String rel="KolHalashon/"+folder+"/"+filename;
+  String rel="KolHalashon.test/"+folder+"/"+filename;
   return new Target(destination,rel,name,Provider.first(f.Title,"Shiur"),uri,video);
  }
  synchronized long queue(FileData f,boolean video,String uri,String name)throws Exception{

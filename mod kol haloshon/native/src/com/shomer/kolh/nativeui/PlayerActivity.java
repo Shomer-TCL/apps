@@ -154,7 +154,7 @@ public final class PlayerActivity extends Activity {
                 (ss.state==PlaybackService.State.ERROR||ss.state==PlaybackService.State.COMPLETED)){
             Intent i=new Intent(this,PlaybackService.class).putExtra("source",expected.source).putExtra("key",expected.key)
                 .putExtra("title",expected.title).putExtra("subtitle",expected.subtitle).putExtra("video",expected.video)
-                .putExtra("live",expected.live).putExtra("local",expected.local).putExtra("quality",expected.quality);
+                .putExtra("archive",expected.archive).putExtra("hd",expected.hd).putExtra("live",expected.live).putExtra("local",expected.local).putExtra("quality",expected.quality);
             id=0;cancelPress();
             try{if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);}
             catch(RuntimeException e){Toast.makeText(this,t("Playback unavailable","הנגן אינו זמין"),Toast.LENGTH_SHORT).show();}
@@ -179,7 +179,7 @@ public final class PlayerActivity extends Activity {
         else if(code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU)options();
         else if(seekKey(code)){
             PlaybackService.Snapshot ss=PlaybackService.snapshot;
-            if(transport&&ss.seekable){if(longSeek&&target>=0)act("seek",target);else act("jump",code==KeyEvent.KEYCODE_DPAD_LEFT?-25000:25000);}
+            if(transport&&ss.seekable){if(longSeek&&target>=0)act("seek",target);else act("jump",code==KeyEvent.KEYCODE_DPAD_LEFT?-jumpMillis():jumpMillis());}
             else Toast.makeText(this,t("Seeking unavailable","דילוג אינו זמין"),Toast.LENGTH_SHORT).show();
         }else if(code==KeyEvent.KEYCODE_DPAD_UP&&expected.video)fullscreen();
         else if(code==KeyEvent.KEYCODE_DPAD_DOWN&&expected.video)rotate();
@@ -189,12 +189,20 @@ public final class PlayerActivity extends Activity {
     private void fullscreen(){if(expected.video){cancelPress();screenEpoch++;full=!full;applyLayout();}}
     private void rotate(){if(expected.video){cancelPress();landscape=getResources().getConfiguration().orientation!=Configuration.ORIENTATION_LANDSCAPE;setRequestedOrientation(landscape?ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);}}
     private void backPlayer(){if(full)fullscreen();else exitPlayer();}
+    private int jumpMillis(){int seconds=getSharedPreferences("ShomerNative",0).getInt("jumpSeconds",25);return Math.max(5,Math.min(120,seconds))*1000;}
+    private void choices(String title,String[] labels,int[] values,String action){new AlertDialog.Builder(this,look.dialogTheme()).setTitle(title).setItems(labels,(d,w)->act(action,values[w])).setNegativeButton(t("Back","חזור"),null).show();}
     private void options(){
         PlaybackService.Snapshot ss=PlaybackService.snapshot;java.util.List<String> items=new java.util.ArrayList<>();java.util.List<Runnable> actions=new java.util.ArrayList<>();
         items.add(t("Play / Pause","נגן / השהה"));actions.add(()->act("toggle",0));
         if(expected.live&&LiveHls.matches(expected.source,expected.key,expected.video)){items.add(t("Open hosted player","פתח נגן מקורי"));actions.add(this::openHostedFallback);}
         if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
         if(expected.video){items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
+        if(!expected.video){
+            if(!expected.live&&Build.VERSION.SDK_INT>=23){items.add(t("Playback speed","מהירות נגינה"));actions.add(()->choices(t("Playback speed","מהירות נגינה"),new String[]{"0.75×","1×","1.25×","1.5×","1.75×","2×"},new int[]{75,100,125,150,175,200},"speed"));}
+            items.add(t("Sleep timer","טיימר שינה"));actions.add(()->choices(t("Sleep timer","טיימר שינה"),new String[]{t("Off","כבוי"),"15 min","30 min","45 min","60 min","90 min"},new int[]{0,15,30,45,60,90},"sleep"));
+            items.add(t("Browse while playing","עיון בזמן נגינה"));actions.add(()->{closed=true;finish();});
+        }
+        if(expected.live){items.add(t("Retry stream","נסה שידור שוב"));actions.add(()->act("retry",0));}
         items.add(t("Details","פרטים"));actions.add(()->new AlertDialog.Builder(this,look.dialogTheme()).setTitle(expected.title).setMessage(expected.subtitle+"\n"+(ss.state==PlaybackService.State.ERROR?errorDetails(ss.errorReason):ss.seekable?clock(ss.duration):"")+(expected.live&&expected.video?"\n"+t("Quality: ","איכות: ")+(expected.quality.equals("low")?t("Low","נמוכה"):expected.quality.equals("high")?t("High","גבוהה"):t("Automatic","אוטומטית")):"")).setPositiveButton(t("OK","אישור"),null).show());
         items.add(t("Stop and return","עצור וחזור"));actions.add(this::exitPlayer);
         new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Player options","אפשרויות נגן")).setItems(items.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton(t("Back","חזור"),null).show();

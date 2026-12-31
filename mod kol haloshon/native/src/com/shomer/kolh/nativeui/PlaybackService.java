@@ -22,10 +22,10 @@ public final class PlaybackService extends Service {
     static boolean hasActiveSession(){return snapshot.id!=0&&snapshot.state!=State.STOPPED&&snapshot.state!=State.COMPLETED;}
     enum State { LOADING, PLAYING, PAUSED, ERROR, COMPLETED, STOPPED }
     static final class Spec {
-        String source,key,title,subtitle,quality;boolean video,live,local;
+        String source,key,title,subtitle,quality;boolean video,live,local,archive,hd;
         static Spec get(Intent i)throws IOException{
             Spec s=new Spec();s.source=i.getStringExtra("source");s.key=i.getStringExtra("key");s.title=i.getStringExtra("title");s.subtitle=i.getStringExtra("subtitle");
-            s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);String q=i.getStringExtra("quality");s.quality="low".equals(q)||"high".equals(q)?q:"adaptive";
+            s.archive=i.getBooleanExtra("archive",false);s.hd=i.getBooleanExtra("hd",false);s.video=i.getBooleanExtra("video",false);s.live=i.getBooleanExtra("live",false);s.local=i.getBooleanExtra("local",false);String q=i.getStringExtra("quality");s.quality="low".equals(q)||"high".equals(q)?q:"adaptive";
             if(s.source==null||s.key==null||s.key.isEmpty()||s.key.length()>4096||s.title==null||s.title.length()>16384||s.subtitle==null||s.subtitle.length()>16384)throw new IOException("invalid playback selection");
             if(s.local){if(!LegacyStore.localFile(new File(s.source))||s.live)throw new IOException("invalid download");}else if(s.live){if(!LiveHls.matches(s.source,s.key,s.video))throw new IOException("unrecognized live source");}else if(!Provider.trusted(s.source))throw new IOException("unrecognized source");
             return s;
@@ -46,7 +46,7 @@ public final class PlaybackService extends Service {
         @Override protected boolean removeEldestEntry(Map.Entry<String,Integer> e){return size()>256;}
     };
     private volatile boolean destroyed;private Runnable prepareWatchdog;private MediaPlayer player;private Spec spec;private long generation;
-    private int pos,duration,width,height;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,ringing,answered,hasFocus,seeking,buffering;private String errorReason="";private int queuedSeek=-1;private long seekSequence;
+    private int pos,duration,width,height;private int speedPercent=100;private Runnable sleepAction;private State state=State.STOPPED;private boolean prepared,wantPlay,focusResume,ringResume,ringing,answered,hasFocus,seeking,buffering;private String errorReason="";private int queuedSeek=-1;private long seekSequence;
     private SurfaceHolder surface;private long surfaceToken,surfaceResumeGeneration;private int surfaceResume=-1;private int lastSaved=-1;private long lastSave;
     private TelephonyManager telephony;private PhoneStateListener calls;
     @Override public void onCreate(){
@@ -117,7 +117,7 @@ public final class PlaybackService extends Service {
     private void start(Spec request){
         if(destroyed)return;
         if(request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
-        save(false);releasePlayer();surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
+        save(false);releasePlayer();clearSleep();speedPercent=100;surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
         final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=!answered;focusResume=false;ringResume=ringing&&wantPlay;state=State.LOADING;buffering=false;errorReason="";duration=0;width=0;height=0;
         Integer immediate;
         synchronized(recentPositions){immediate=recentPositions.get(request.key);}
@@ -165,7 +165,7 @@ public final class PlaybackService extends Service {
         if(!prepared||player==null||answered||ringing||seeking&&state==State.LOADING)return;
         if(spec.video&&surface==null){state=State.PAUSED;publish();return;}
         if(!takeFocus()){state=State.PAUSED;publish();return;}
-        try{player.start();state=State.PLAYING;publish();updateNotification();}catch(RuntimeException e){error();}
+        try{player.start();if(!spec.video&&!spec.live&&Build.VERSION.SDK_INT>=23&&speedPercent!=100)applySpeed();state=State.PLAYING;publish();updateNotification();}catch(RuntimeException e){error();}
     }
     private void pauseInternal(){
         if(!prepared||player==null)return;
@@ -197,8 +197,10 @@ public final class PlaybackService extends Service {
         int value=completed||duration>0&&duration-pos<=10000?0:Math.max(0,pos);
         if(value==lastSaved)return;lastSaved=value;lastSave=SystemClock.uptimeMillis();String key=spec.key,display=spec.display();
         synchronized(recentPositions){recentPositions.put(key,value);}
-        try{disk.execute(()->{try{store.savePosition(key,display,value);}catch(Exception ignored){}});}catch(RejectedExecutionException ignored){}
+        final Spec saved=spec;final int savedDuration=duration;try{disk.execute(()->{try{store.savePosition(key,display,value);}catch(Exception ignored){}new ListeningHistory(store.ctx).save(saved,value,savedDuration);});}catch(RejectedExecutionException ignored){}
     }
+    private void applySpeed(){try{player.setPlaybackParams(player.getPlaybackParams().setSpeed(speedPercent/100f));}catch(RuntimeException unsupported){speedPercent=100;}}
+    private void clearSleep(){if(sleepAction!=null&&work!=null)work.removeCallbacks(sleepAction);sleepAction=null;}
     private void clearPrepareWatchdog(){if(work!=null&&prepareWatchdog!=null)work.removeCallbacks(prepareWatchdog);prepareWatchdog=null;}
     private void releasePlayer(){clearPrepareWatchdog();if(work!=null)work.removeCallbacks(tick);MediaPlayer p=player;player=null;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;if(p!=null){try{p.reset();}catch(Exception ignored){}try{p.release();}catch(Exception ignored){}}}
     static void command(long id,String name,int amount){PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->s.act(id,name,amount));}
@@ -206,6 +208,8 @@ public final class PlaybackService extends Service {
         if(destroyed||id!=generation||spec==null)return;
         if(name.equals("toggle")){if(state==State.ERROR||state==State.COMPLETED){start(spec);mainForeground();return;}wantPlay=!wantPlay;focusResume=false;ringResume=false;
             if(wantPlay)startPlay();else{pauseInternal();save(false);}return;}
+        if(name.equals("speed")&&Build.VERSION.SDK_INT>=23&&!spec.video&&!spec.live&&amount>=75&&amount<=200){speedPercent=amount;if(state==State.PLAYING&&prepared)applySpeed();return;}
+        if(name.equals("sleep")&&!spec.video){clearSleep();if(amount>0&&amount<=120){final long token=generation;sleepAction=()->{if(generation==token){wantPlay=false;focusResume=false;ringResume=false;pauseInternal();save(false);}sleepAction=null;};work.postDelayed(sleepAction,amount*60000L);}return;}
         if(name.equals("seek"))seek(amount);
         else if(name.equals("jump"))seek(pos+amount);
         else if(name.equals("pause-video")&&spec.video){wantPlay=false;pauseInternal();save(false);}
@@ -235,7 +239,7 @@ public final class PlaybackService extends Service {
     @Override public IBinder onBind(Intent i){return null;}
     @Override public void onDestroy(){
         destroyed=true;if(telephony!=null&&calls!=null)try{telephony.listen(calls,PhoneStateListener.LISTEN_NONE);}catch(RuntimeException ignored){}
-        if(work!=null)work.post(()->{save(false);releasePlayer();abandonFocus();if(instance==this){instance=null;if(snapshot.state!=State.COMPLETED&&snapshot.state!=State.ERROR)snapshot=Snapshot.empty();}thread.quitSafely();});
+        if(work!=null)work.post(()->{clearSleep();save(false);releasePlayer();abandonFocus();if(instance==this){instance=null;if(snapshot.state!=State.COMPLETED&&snapshot.state!=State.ERROR)snapshot=Snapshot.empty();}thread.quitSafely();});
         stopForeground(true);super.onDestroy();
     }
 }

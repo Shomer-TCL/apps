@@ -1,5 +1,7 @@
 name: Kol Halashon package-only offline verification
 on:
+  push:
+    branches: [shulem-kol-v1-012-test]
   workflow_dispatch:
     inputs:
       input_asset_id:
@@ -15,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ inputs.input_asset_id != '965819222' && inputs.input_asset_id != '975006206' && inputs.input_asset_id != 'kolv2-navigation' && !startsWith(inputs.input_asset_id, 'kolv2-navigation-retest:') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.input_asset_id != '965819222' && inputs.input_asset_id != '975006206' && inputs.input_asset_id != 'kolv2-navigation' && !startsWith(inputs.input_asset_id, 'kolv2-navigation-retest:') }}
     name: Exact package-only rebuild and offline Android 11 launch
     permissions:
       contents: write
@@ -46,7 +48,7 @@ jobs:
           retention-days: 7
           compression-level: 0
   native-offline:
-    if: ${{ inputs.input_asset_id == '965819222' }}
+    if: ${{ github.ref == 'refs/heads/shulem-kol-v1-012-test' && (github.event_name == 'push' || inputs.input_asset_id == '965819222') }}
     name: Native 240x320 keypad, synthetic media and legacy data tests
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -58,6 +60,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/kol-public-downloads
+          key: kol-native-sdk37-api30-emulator17302827-v1
       - name: Install host-only synthetic fixture generator
         run: |
           if ! command -v ffmpeg >/dev/null; then
@@ -66,14 +72,16 @@ jobs:
           fi
           ffmpeg -version | head -1
       - name: Verify native candidate entirely offline in guest
+        env:
+          KOL_CACHE: ${{ runner.temp }}/kol-public-downloads
         run: bash 'mod kol haloshon/native/ci-native.sh'
       - name: Upload synthetic-tested unsigned review candidate only
         if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: kol-native-0.1.1-production-review-${{ github.sha }}-${{ github.run_attempt }}
+          name: kol-native-0.1.2-test-review-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-0.1.1-production-unsigned-testing.apk
+            ${{ runner.temp }}/kol-native-proof/shomer-kol-native-0.1.2-test-unsigned.apk
             ${{ runner.temp }}/kol-native-proof/proof.json
           if-no-files-found: error
           retention-days: 7

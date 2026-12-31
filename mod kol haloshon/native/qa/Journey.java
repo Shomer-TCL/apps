@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class Journey extends Instrumentation {
- final String PKG="com.shomer.kolh";Bundle args;Context target;int checks;
+ final String PKG="com.shomer.kolh.test";Bundle args;Context target;int checks;
  @Override public void onCreate(Bundle args){super.onCreate(args);this.args=args;start();}
  @Override public void onStart(){
   Bundle out=new Bundle();try{target=getTargetContext();if("seed".equals(args.getString("mode")))seed();else if("resume".equals(args.getString("mode")))resume();else journey();
@@ -31,7 +31,7 @@ public final class Journey extends Instrumentation {
   // Old-version app-owned DownloadManager record, prevented from all external network by CI guest fence.
   DownloadManager manager=(DownloadManager)target.getSystemService(Context.DOWNLOAD_SERVICE);
   long queue=manager.enqueue(new DownloadManager.Request(Uri.parse("http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=synthetic-test-never-fetched"))
-    .setTitle("Legacy queue fixture").setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC,"KolHalashon/Legacy Queue/Fixture.mp3").setAllowedOverRoaming(false));
+    .setTitle("Legacy queue fixture").setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC,"KolHalashon.test/Legacy Queue/Fixture.mp3").setAllowedOverRoaming(false));
   check(queue>0,"old app-owned queue row");check(target.getDatabasePath("bookmarks.xml").isFile(),"legacy bookmark fixture");check(target.getDatabasePath("recent_files.xml").isFile(),"legacy resume fixture");
  }
  Activity home,player;
@@ -41,15 +41,16 @@ public final class Journey extends Instrumentation {
   awaitDialogTitle("Player controls");key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(300);if(currentDialogTitle("Player controls"))key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Player controls"),"first app opening player guide dismisses");verifyVendorMenuBarGuard(home);check(target.getSharedPreferences("ShomerNative",0).getBoolean("playerGuide257",false),"one-time guide saved");
   injectProvider(home);
   checkCatalogFallback(home);checkWireBody();checkDownloadValidation();checkQueryCache();
-  expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
+  check(adapterTitle(home,"My library"),"native library entry");choose(home,"My library");choose(home,"Recently played");expectText(home,"No listening history yet");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  check(adapterTitle(home,"Browse archive"),"archive entry retained");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
   key(KeyEvent.KEYCODE_F1);choose(home,"Theme");choose(home,"Shomer Dark");check(pageColor(home)==0xff0b0e13,"dark Shomer palette");choose(home,"Theme");choose(home,"Shomer Light");check(pageColor(home)==0xffe2ecf7,"light Shomer palette");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
-  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);expectText(home,"Browse archive");
+  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);check(adapterTitle(home,"Browse archive"),"archive entry retained");
   choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");awaitText(home,"Synthetic audio-only folder");
+  choose(home,"Search");check(adapterTitle(home,"Quick search")&&adapterTitle(home,"Recent searches"),"quick search and recent queries available");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");awaitText(home,"Synthetic audio-only folder");
   key(KeyEvent.KEYCODE_F1);choose(home,"Video only");awaitText(home,"Synthetic lecture");check(!adapterTitle(home,"Synthetic audio-only folder"),"video-only excludes hydrated audio folder");
   key(KeyEvent.KEYCODE_F1);choose(home,"Show audio & video");awaitText(home,"Synthetic audio-only folder");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  check(target.getSharedPreferences("ShomerNative",0).getString("searchHistory","[]").contains("sample"),"search history retained");choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Live shiurim");check(!adapterTitle(home,"Audio source")&&!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Live video quality"),"obsolete live routes removed and no audio quality clutter");choose(home,"Mode");check(!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Audio source")&&!adapterTitle(home,"Live video quality"),"current audio replay mode retained");choose(home,"Select shiur");awaitText(home,"Synthetic audio replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Select shiur");awaitText(home,"Synthetic audio alias");ActivityMonitor am=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio alias");player=waitForMonitorWithTimeout(am,10000);check(player!=null,"current audio alias selected through native menu");
@@ -75,9 +76,9 @@ public final class Journey extends Instrumentation {
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"audio launched");awaitText(player,"Playing");check(snapshotPosition()>=16000,"legacy resume position imported");
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int before=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(800);int after=snapshotPosition();check(after>=before+18000,"physical +25 seconds seek");
-  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);touchSeek(.45f);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
+  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);touchSeek(.45f);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");check(target.getSharedPreferences("ShomerListeningHistory",0).getString("entries","[]").contains("Synthetic audio"),"recent local playback persisted");
   ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");
-  long audioSession=sessionId();dispatchNotificationAction("stop",audioSession-1);awaitText(player,"Playing");check(sessionId()==audioSession,"stale notification cannot stop selected media");
+  long audioSession=sessionId();serviceCommand("speed",125);sleep(300);check(sessionId()==audioSession,"speed change retains decoder session");serviceCommand("speed",100);serviceCommand("sleep",15);serviceCommand("sleep",0);dispatchNotificationAction("stop",audioSession-1);awaitText(player,"Playing");check(sessionId()==audioSession,"stale notification cannot stop selected media");
   fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);awaitText(player,"Paused");int ringPosition=snapshotPosition();
   fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);fakeCallState(android.telephony.TelephonyManager.CALL_STATE_IDLE);awaitText(player,"Playing");check(snapshotPosition()>=ringPosition-1500,"ignored/duplicate ringing resumes existing audio");
   fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);awaitText(player,"Paused");fakeCallState(android.telephony.TelephonyManager.CALL_STATE_OFFHOOK);fakeCallState(android.telephony.TelephonyManager.CALL_STATE_IDLE);sleep(500);awaitText(player,"Paused");

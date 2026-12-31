@@ -73,7 +73,7 @@ final class LegacyStore {
             write("recent_files.xml",next);app.RecentFiles().clear();app.RecentFiles().putAll(next);
         }
     }
-    static File root(boolean video) { return new File(Environment.getExternalStoragePublicDirectory(video?Environment.DIRECTORY_MOVIES:Environment.DIRECTORY_MUSIC),"KolHalashon"); }
+    static File root(boolean video) { return new File(Environment.getExternalStoragePublicDirectory(video?Environment.DIRECTORY_MOVIES:Environment.DIRECTORY_MUSIC),"KolHalashon.test"); }
     static boolean inside(File file, File root) throws IOException {
         String path=file.getCanonicalPath(),base=root.getCanonicalPath();
         return path.equals(base)||path.startsWith(base+File.separator);
