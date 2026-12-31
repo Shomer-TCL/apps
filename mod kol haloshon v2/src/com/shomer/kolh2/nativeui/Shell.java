@@ -21,6 +21,8 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
     private static final Map<Activity,Screen> screens=new IdentityHashMap<>();
     private static final Handler main=new Handler(Looper.getMainLooper());
     private static final int WEB=0x7f0a025f, TOOLBAR=0x7f0a0183, PLAYER=0x7f0a01b8;
+    // Exact frozen 0.0.2 res/menu/title_buttons.xml IDs, not guessed routes.
+    private static final int DOWNLOADS=0x7f0a003f, SETTINGS=0x7f0a0045;
     private static final String PREFIX="com.khl.www2.";
     private static boolean registered;
     private Shell(){}
@@ -229,8 +231,31 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
                     names.add(label.isEmpty()?type+" "+(i+1):label);
                     actions.add(()->portal.send(webView(),"choose",index,token,p.accent,this::webState));
                 }
-                if(!names.isEmpty())menu("Page controls",names,actions);
+                if(!names.isEmpty())menu(nativeLabel("Page controls","פקדי העמוד"),names,actions);
             });
+        }
+        String nativeLabel(String en,String he){
+            String language=a.getResources().getConfiguration().getLocales().get(0).getLanguage();
+            return "he".equals(language)||"iw".equals(language)?he:en;
+        }
+        String toolbarLabel(int id,CharSequence original){
+            if(id==DOWNLOADS)return nativeLabel("Downloads","הורדות");
+            if(id==SETTINGS)return nativeLabel("Settings","הגדרות");
+            return original==null?"":original.toString();
+        }
+        void toolbarAction(int id){
+            View action=a.findViewById(id);
+            if(action!=null&&action.isShown()&&action.isEnabled()&&action.isClickable()&&action.performClick())return;
+            View toolbar=a.findViewById(TOOLBAR);
+            try{
+                Object raw=toolbar==null?null:toolbar.getClass().getMethod("getMenu").invoke(toolbar);
+                if(raw instanceof android.view.Menu){
+                    android.view.Menu m=(android.view.Menu)raw;
+                    android.view.MenuItem item=m.findItem(id);
+                    if(item!=null&&item.isVisible()&&item.isEnabled()&&m.performIdentifierAction(id,0))return;
+                }
+            }catch(Exception ignored){}
+            appMenu();
         }
         void appMenu(){
             View toolbar=a.findViewById(TOOLBAR);
@@ -243,7 +268,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
                         for(int i=0;i<m.size();i++){
                             android.view.MenuItem item=m.getItem(i);
                             if(!item.isVisible()||!item.isEnabled()||item.getTitle()==null||item.getTitle().length()==0)continue;
-                            final int id=item.getItemId();labels.add(item.getTitle().toString());
+                            final int id=item.getItemId();labels.add(toolbarLabel(id,item.getTitle()));
                             actions.add(()->{if(!m.performIdentifierAction(id,0)){View v=a.findViewById(id);if(v!=null&&v.isShown()&&v.isClickable())v.performClick();}});
                         }
                     }
@@ -259,7 +284,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
                 CharSequence text=v.getContentDescription();
                 if((text==null||text.length()==0)&&v instanceof TextView)text=((TextView)v).getText();
                 if((text==null||text.length()==0))text=v.getTooltipText();
-                if(text!=null&&text.length()>0){labels.add(text.toString());actions.add(v::performClick);return;}
+                if(text!=null&&text.length()>0){labels.add(toolbarLabel(v.getId(),text));actions.add(v::performClick);return;}
             }
             if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)toolbarActions(g.getChildAt(i),labels,actions);}
         }
@@ -277,9 +302,10 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             ArrayList<String> names=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
             if(web()){
                 if(webEditable){portal.send(webView(),"exit-edit",p.accent,this::webState);PortalNav.keyboard(a,webView(),false);}
-                names.add("Page controls");actions.add(()->{onlineMedia=false;pageControls();});
-                names.add("Search field");actions.add(()->{onlineMedia=false;portal.send(webView(),"search",p.accent,this::webState);});
-                names.add("Original app menu");actions.add(this::appMenu);
+                names.add(nativeLabel("Page controls","פקדי העמוד"));actions.add(()->{onlineMedia=false;pageControls();});
+                names.add(nativeLabel("Search field","שדה חיפוש"));actions.add(()->{onlineMedia=false;portal.send(webView(),"search",p.accent,this::webState);});
+                names.add(nativeLabel("Downloads","הורדות"));actions.add(()->toolbarAction(DOWNLOADS));
+                names.add(nativeLabel("Settings","הגדרות"));actions.add(()->toolbarAction(SETTINGS));
                 names.add(onlineMedia?"Online navigation mode":"Online playback keys");actions.add(()->{
                     onlineMedia=!onlineMedia;
                     if(onlineMedia){portal.send(webView(),"exit-edit",p.accent,null);PortalNav.keyboard(a,webView(),false);webEditable=false;center.setText("Play/Pause");backLabel.setText("Back");}
@@ -297,7 +323,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);l.setBackgroundColor(p.page);l.setPadding(dp(a,4),0,dp(a,4),dp(a,4));
             TextView heading=label(a,titleText,p.text,15);heading.setTypeface(null,android.graphics.Typeface.BOLD);l.addView(heading,new LinearLayout.LayoutParams(-1,dp(a,32)));
             ListView lv=new ListView(a);lv.setDividerHeight(dp(a,4));lv.setSelector(shape(a,0x00000000,p.accent));lv.setDrawSelectorOnTop(true);
-            lv.setAdapter(new BaseAdapter(){public int getCount(){return names.size();}public Object getItem(int i){return names.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,ViewGroup parent){TextView row=label(a,names.get(i),p.text,15);row.setPadding(dp(a,8),0,dp(a,8),0);row.setBackground(shape(a,p.card,0));row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(a,44)));return row;}});
+            lv.setAdapter(new BaseAdapter(){public int getCount(){return names.size();}public Object getItem(int i){return names.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,ViewGroup parent){TextView row=label(a,names.get(i),p.text,15);row.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);row.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);row.setPadding(dp(a,8),0,dp(a,8),0);row.setBackground(shape(a,p.card,0));row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(a,44)));return row;}});
             l.addView(lv,new LinearLayout.LayoutParams(-1,Math.min(dp(a,44*names.size()+4*(names.size()-1)),dp(a,192))));
             TextView hints=label(a,"             OK             Back",p.accent,13);hints.setGravity(Gravity.CENTER);hints.setFocusable(false);l.addView(hints,new LinearLayout.LayoutParams(-1,dp(a,32)));
             d.setContentView(l);

@@ -81,7 +81,10 @@ public final class Journey extends Instrumentation{
             check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"prior actual theme retained through ordinary in-place upgrade");
             check(new File(getTargetContext().getFilesDir(),"qa-upgrade-marker").isFile(),"prior app data retained through ordinary in-place upgrade");
             WebView w=home.findViewById(0x7f0a025f);check(w!=null,"dedicated WebView retained on Android 11");
-            chooseTheme(4,1);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==1,"Light theme chosen through scrollable native options");
+            chooseTheme(5,1);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==1,"Light theme chosen through scrollable native options");
+            android.app.Instrumentation.ActivityMonitor settingsMonitor=addMonitor("com.khl.www2.PrefsActivity",null,false);
+            option(3);Activity openedSettings=waitForMonitorWithTimeout(settingsMonitor,5000);
+            check(openedSettings!=null,"native Settings shortcut invokes verified original toolbar action");finish(openedSettings);waitFor(800);
             load(w,"<html dir='rtl'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:4px}button,input,[role=button],a{display:block;width:200px;height:32px;margin:3px;border:1px solid #888}</style><body>"+
                 "<button id='first' onclick='window.hit=1'><span tabindex='0'>First control</span></button><input id='q' type='search' value='PRIVATE_NAV_INPUT' placeholder='Find synthetic lesson'>"+
                 "<div id='role' role='button' onclick='window.hit=2'>Role control</div><a href='https://outside.invalid/' onclick='window.hit=99'>External link</a></body></html>");
@@ -121,8 +124,8 @@ public final class Journey extends Instrumentation{
             check("none".equals(selected(w)),"same-document route resets stale selection");
             // Native theme and diagnostic actions remain accessible when the
             // options list itself scrolls on a 240x320 keypad screen.
-            chooseTheme(4,2);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark theme persisted by physical keys");screenshot("home-dark");
-            option(5);
+            chooseTheme(5,2);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark theme persisted by physical keys");screenshot("home-dark");
+            option(6);
             waitFor(1800);
             String data=null;
             try(Cursor c=getTargetContext().getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"_display_name LIKE ?",new String[]{"Kol-Haloshon-v2-0.0.3-%.txt"},"_id DESC")){
