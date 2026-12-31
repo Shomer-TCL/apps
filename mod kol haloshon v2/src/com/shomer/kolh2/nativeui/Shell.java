@@ -61,7 +61,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
     }
     static final class Screen{
         final Activity a;final String kind;
-        Palette p;LinearLayout shell,chrome;FrameLayout body;TextView title,center,info;ProgressBar progress;ListView list;Rows rows;Dialog dialog;
+        Palette p;LinearLayout shell,chrome,footer;FrameLayout body;TextView title,center,info;ProgressBar progress;ListView list;Rows rows;Dialog dialog;
         boolean visible,full,onlineMedia,webEditable,repeated;int pressed=-1;long lastRepeat,lastSample,pressTime;
         Screen(Activity a){this.a=a;kind=a.getClass().getSimpleName();}
         boolean player(){return kind.equals("MediaPlayer");}
@@ -72,7 +72,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         final Runnable tick=new Runnable(){public void run(){
             if(!visible||a.isFinishing()||a.isDestroyed())return;
             install();if(player())refreshPlayer();
-            if(web()&&SystemClock.elapsedRealtime()-lastSample>=8000){lastSample=SystemClock.elapsedRealtime();Diagnostics.sample(webView());webStyle(webView());readEditable();}
+            if(web()&&SystemClock.elapsedRealtime()-lastSample>=8000){lastSample=SystemClock.elapsedRealtime();Diagnostics.sample(webView());readEditable();}
             main.postDelayed(this,500);
         }};
         void install(){
@@ -100,7 +100,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
                 progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);progress.setProgressTintList(ColorStateList.valueOf(p.accent));
                 chrome.addView(progress,new LinearLayout.LayoutParams(-1,dp(a,5)));
             }
-            LinearLayout footer=new LinearLayout(a);footer.setGravity(Gravity.CENTER_VERTICAL);footer.setBackgroundColor(p.card);
+            footer=new LinearLayout(a);footer.setGravity(Gravity.CENTER_VERTICAL);footer.setBackgroundColor(p.card);
             TextView left=label(a,"Options",p.accent,13),right=label(a,"Back",p.accent,13);left.setGravity(Gravity.CENTER);right.setGravity(Gravity.CENTER);
             center=label(a,player()?"Play/Pause":pdf()?"Next page":"OK",p.text,13);center.setGravity(Gravity.CENTER);
             footer.addView(left,new LinearLayout.LayoutParams(0,-1,1));footer.addView(center,new LinearLayout.LayoutParams(0,-1,1));footer.addView(right,new LinearLayout.LayoutParams(0,-1,1));
@@ -112,14 +112,16 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             Diagnostics.screen(a);
         }
         void apply(){
-            p=new Palette(a);shell.setBackgroundColor(p.page);body.setBackgroundColor(p.page);chrome.setBackgroundColor(p.card);
+            p=new Palette(a);shell.setBackgroundColor(p.page);body.setBackgroundColor(p.page);chrome.setBackgroundColor(p.card);footer.setBackgroundColor(p.card);
             title.setTextColor(p.text);styleText(chrome);center.setTextColor(p.text);
             a.getWindow().setStatusBarColor(p.page);a.getWindow().setNavigationBarColor(p.card);
+            View decor=a.getWindow().getDecorView();int flags=decor.getSystemUiVisibility();decor.setSystemUiVisibility(p.dark?flags&~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:flags|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
             if(web()){
                 View toolbar=a.findViewById(TOOLBAR);if(toolbar!=null){ViewGroup.LayoutParams lp=toolbar.getLayoutParams();lp.height=dp(a,32);toolbar.setLayoutParams(lp);toolbar.setBackgroundColor(p.card);styleText(toolbar);}
-                WebView w=webView();if(w!=null){ViewGroup.LayoutParams lp=w.getLayoutParams();if(lp instanceof ViewGroup.MarginLayoutParams){((ViewGroup.MarginLayoutParams)lp).topMargin=dp(a,32);w.setLayoutParams(lp);}w.setBackgroundColor(p.page);webStyle(w);}
+                WebView w=webView();if(w!=null){ViewGroup.LayoutParams lp=w.getLayoutParams();if(lp instanceof ViewGroup.MarginLayoutParams){((ViewGroup.MarginLayoutParams)lp).topMargin=dp(a,32);w.setLayoutParams(lp);}w.setBackgroundColor(p.page);}
             } else if(!player()){
                 styleText(body);
+                if(kind.equals("PrefsActivity"))body.postDelayed(()->{if(visible&&!a.isFinishing())styleText(body);},600);
                 ListView candidate=findList(body);
                 if(candidate!=null&&candidate!=list){
                     clearAdapter();list=candidate;list.setDividerHeight(dp(a,4));list.setPadding(dp(a,4),dp(a,4),dp(a,4),dp(a,4));list.setClipToPadding(false);
@@ -131,19 +133,13 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             }
         }
         void styleText(View x){
-            if(x instanceof WebView||x instanceof ImageView)return;
+            if(x instanceof WebView)return;
+            if(x instanceof ImageView){if(web())((ImageView)x).setColorFilter(p.text);return;}
             if(x instanceof TextView){TextView t=(TextView)x;t.setTextColor(p.text);if(t.getTextSize()>dp(a,17))t.setTextSize(15);
                 int id=t.getId();if(id==0x7f0a024e||id==0x7f0a022f){ViewGroup.LayoutParams lp=t.getLayoutParams();lp.height=dp(a,32);t.setLayoutParams(lp);t.setGravity(Gravity.CENTER_VERTICAL);t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);}}
             if(x instanceof ViewGroup){ViewGroup g=(ViewGroup)x;for(int i=0;i<g.getChildCount();i++)styleText(g.getChildAt(i));}
         }
         ListView findList(View x){if(x instanceof ListView)return (ListView)x;if(x instanceof ViewGroup){ViewGroup g=(ViewGroup)x;for(int i=0;i<g.getChildCount();i++){ListView l=findList(g.getChildAt(i));if(l!=null)return l;}}return null;}
-        void webStyle(WebView w){if(w==null||!Diagnostics.providerPage(w.getUrl()))return;
-            // Only presentation/focus cues on provider pages. Do not overwrite site
-            // layout or hide controls until the real device reports their contract.
-            String css=":focus {outline:2px solid "+(p.dark?"#3D8BFF":"#1B57B0")+" !important;outline-offset:2px;} :root{color-scheme:"+(p.dark?"dark":"light")+";}";
-            String js="(function(){let s=document.getElementById('shomer-keypad-style');if(!s){s=document.createElement('style');s.id='shomer-keypad-style';document.head.appendChild(s);}s.textContent="+org.json.JSONObject.quote(css)+";})()";
-            w.evaluateJavascript(js,null);
-        }
         boolean ownedKey(int k){
             return softLeft(k)||softRight(k)||(full&&k==KeyEvent.KEYCODE_BACK)||(player()&&(ok(k)||direction(k)))||
                     (list!=null&&(ok(k)||direction(k)))||(web()&&Diagnostics.providerPage(webView()==null?null:webView().getUrl())&&!webEditable&&(ok(k)||direction(k)));
@@ -212,7 +208,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
                 names.add(onlineMedia?"Online navigation mode":"Online playback keys");actions.add(()->{onlineMedia=!onlineMedia;center.setText(onlineMedia?"Play/Pause":"OK");});}
             if(list!=null&&!pdf()){names.add("Item actions");actions.add(()->{int i=list.getSelectedItemPosition();if(i<0)i=list.getFirstVisiblePosition();View v=list.getChildAt(i-list.getFirstVisiblePosition());if(v!=null&&list.getOnItemLongClickListener()!=null)list.getOnItemLongClickListener().onItemLongClick(list,v,i,list.getItemIdAtPosition(i));});}
             if(player()){names.add("Restart");actions.add(()->{try{Object o=playerObject();if(o!=null)seek(-Math.max(0L,(Long)call(o,"u",new Class<?>[0])));}catch(Exception ignored){}});names.add("Fullscreen");actions.add(this::fullscreen);names.add("Rotate");actions.add(this::rotate);}
-            names.add("Theme");actions.add(this::theme);names.add("Export diagnostics");actions.add(()->{if(web())Diagnostics.sample(webView());Diagnostics.export(a);});
+            names.add("Theme");actions.add(this::theme);names.add("Export diagnostics");actions.add(()->{if(web())Diagnostics.sample(webView(),()->Diagnostics.export(a));else Diagnostics.export(a);});
             menu("Options",names,actions);
         }
         void theme(){ArrayList<String> n=new ArrayList<>(Arrays.asList("Follow system","Light","Dark"));ArrayList<Runnable> acts=new ArrayList<>();for(int i=0;i<n.size();i++){final int j=i;acts.add(()->{a.getSharedPreferences("ShomerV2",0).edit().putInt("theme",j).apply();apply();});}menu("Theme",n,acts);}

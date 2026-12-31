@@ -58,6 +58,7 @@ public final class Journey extends Instrumentation{
             runOnMainSync(()->w.loadDataWithBaseURL("https://www.kolhalashon.com/he/regularSite/home/app",
                 "<html><body><button style='display:block' id='first' onclick='window.hit=1'>One</button><button style='display:block' id='second' onclick='window.hit=2'>Two</button></body></html>","text/html","UTF-8",null));
             waitFor(1200);
+            val("console.error('Uncaught SyntaxError: Unexpected token PRIVATE_QA_FIXTURE');true",w);
             check("undefined".equals(val("typeof window.AndroidGoogleSignIn",w).replace("\"","")),"Google sign-in bridge absent");
             check("object".equals(val("typeof window.AndroidPdfViewer",w).replace("\"","")),"PDF bridge preserved");
             check("object".equals(val("typeof window.AndroidBlobDownload",w).replace("\"","")),"blob bridge preserved");
@@ -72,11 +73,11 @@ public final class Journey extends Instrumentation{
             key(KeyEvent.KEYCODE_SOFT_LEFT);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
             waitFor(1800);
             String data=null;
-            try(Cursor c=getTargetContext().getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"_display_name LIKE ?",new String[]{"Kol-Haloshon-v2-0.0.1-%.txt"},"_id DESC")){
+            try(Cursor c=getTargetContext().getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"_display_name LIKE ?",new String[]{"Kol-Haloshon-v2-0.0.2-%.txt"},"_id DESC")){
                 if(c!=null&&c.moveToFirst()){Uri u=ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,c.getLong(0));try(InputStream in=getTargetContext().getContentResolver().openInputStream(u)){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];for(int n;(n=in.read(b))>0;)out.write(b,0,n);data=out.toString("UTF-8");}}
             }
-            check(data!=null&&data.contains("Kol Haloshon v2 0.0.1")&&data.contains("webview=")&&data.contains("physical_key="),"actual diagnostic export contains technical observations");
-            check(!data.contains("https://www.kolhalashon.com/he/regularSite/home/app")&&!data.contains("window.hit")&&!data.contains("AndroidGoogleSignIn"),"diagnostic output excludes raw URLs and page code");
+            check(data!=null&&data.contains("Kol Haloshon v2 0.0.2")&&data.contains("webview=")&&data.contains("physical_key=")&&data.contains("category=syntax-error")&&data.contains("startup ready="),"actual diagnostic export contains technical observations");
+            check(!data.contains("https://www.kolhalashon.com/he/regularSite/home/app")&&!data.contains("window.hit")&&!data.contains("AndroidGoogleSignIn")&&!data.contains("PRIVATE_QA_FIXTURE"),"diagnostic output excludes raw URLs and page code");
             finish(home);
             Activity prefs=open("PrefsActivity",null);check(has(prefs,"Options")&&has(prefs,"Back"),"settings native footer");screenshot("settings-dark");finish(prefs);
             Activity list=open("LocalFilesBrowser",new Intent().putExtra("playInBackground",false));check(has(list,"Options")&&has(list,"Back"),"local downloads native footer");finish(list);

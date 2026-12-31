@@ -219,7 +219,7 @@ launch com.shomer.kolh2 MainActivity
 launch com.shomer.kolh2 PrefsActivity
 fence
 echo 'PASS: offline launch, merge, rename, coexistence and no-Google in-place update; actual provider web behavior NOT tested' >> "$proof/baseline.txt"
-# Initial diagnostic package uses versionCode 1: fresh install, upstream merged stays.
+# Initial diagnostic package uses versionCode 2: fresh install, upstream merged stays.
 "$ADB" uninstall com.shomer.kolh2
 "$ADB" install "$base/diagnostic-test.apk"
 "$ADB" install "$base/qa-unsigned-test.apk"
@@ -251,7 +251,7 @@ grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/diagnostic.txt"
 grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
 fence
 sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
-cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.1-unsigned-tested.apk"
+cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.2-unsigned-tested.apk"
 for pic in home-light home-dark settings-dark player-dark pdf-dark; do
  "$ADB" pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png"
 done

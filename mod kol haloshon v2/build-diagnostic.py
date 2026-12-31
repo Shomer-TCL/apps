@@ -22,7 +22,7 @@ def setversion(raw):
     buf=bytearray();offsets=[];strings=[]
     for i in range(count):
         off=start+struct.unpack_from('<I',pool,28+i*4)[0];ln=struct.unpack_from('<H',pool,off)[0]
-        s=pool[off+2:off+2+ln*2].decode('utf-16le');strings.append(s);s='0.0.1' if s=='2.14' else s
+        s=pool[off+2:off+2+ln*2].decode('utf-16le');strings.append(s);s='0.0.2' if s=='2.14' else s
         b=s.encode('utf-16le');offsets.append(len(buf));buf+=struct.pack('<H',len(b)//2)+b+b'\0\0'
     assert strings.count('2.14')==1
     # A distinct launcher/Store label without altering bundled resources.
@@ -42,7 +42,7 @@ def setversion(raw):
                     a=i+36+20*j;name=struct.unpack_from('<I',rest,a+4)[0]
                     if strings[name]=='versionCode':
                         assert struct.unpack_from('<I',rest,a+16)[0]==20140
-                        struct.pack_into('<I',rest,a+16,1);changed+=1
+                        struct.pack_into('<I',rest,a+16,2);changed+=1
             if strings[name]=='application':
                 ast,sz,num=struct.unpack_from('<HHH',rest,i+24);assert ast==sz==20
                 for j in range(num):
@@ -86,6 +86,12 @@ def patch(root):
     s=after_locals(s,'onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V','    invoke-static {p1, p2}, '+DIAG+'->pageFinish(Landroid/webkit/WebView;Ljava/lang/String;)V')
     s=after_locals(s,'onReceivedError(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;Landroid/webkit/WebResourceError;)V','    invoke-static {p2, p3}, '+DIAG+'->netError(Landroid/webkit/WebResourceRequest;Landroid/webkit/WebResourceError;)V')
     s=after_locals(s,'onReceivedHttpError(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;Landroid/webkit/WebResourceResponse;)V','    invoke-static {p2, p3}, '+DIAG+'->httpError(Landroid/webkit/WebResourceRequest;Landroid/webkit/WebResourceResponse;)V')
+    f.write_text(s)
+    # Observe startup console exceptions from the existing WebChromeClient,
+    # without retaining raw messages or private script URLs.
+    f=root/'smali/C2/q.smali';s=f.read_text()
+    s=once(s,r'(\.method public final onConsoleMessage\(Landroid/webkit/ConsoleMessage;\)Z).*?\.end method',
+        lambda m:m[1]+'\n    .locals 1\n    invoke-static {p1}, '+DIAG+'->console(Landroid/webkit/ConsoleMessage;)V\n    const/4 v0, 0x1\n    return v0\n.end method')
     f.write_text(s)
 def main():
     p=argparse.ArgumentParser()

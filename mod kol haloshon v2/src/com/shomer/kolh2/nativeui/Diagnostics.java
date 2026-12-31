@@ -73,24 +73,51 @@ public final class Diagnostics {
     public static void error(WebResourceRequest r,int status,String type){
         if(r!=null)log("web_error kind="+type+" code="+status+" main="+r.isForMainFrame()+" "+route(r.getUrl().toString()));
     }
+    public static void console(android.webkit.ConsoleMessage m){
+        if(m==null)return;
+        String level=m.messageLevel().name();
+        if(!"ERROR".equals(level)&&!"WARNING".equals(level))return;
+        String msg=m.message()==null?"":m.message().toLowerCase(Locale.ROOT);
+        String category=msg.contains("syntaxerror")||msg.contains("unexpected token")?"syntax-error":
+            msg.contains("referenceerror")||msg.contains("is not defined")?"reference-error":
+            msg.contains("typeerror")||msg.contains("is not a function")?"type-error":
+            msg.contains("chunkloaderror")||msg.contains("loading chunk")?"chunk-load":
+            msg.contains("content security policy")?"content-security-policy":
+            msg.contains("cors")||msg.contains("access-control")?"cross-origin":
+            msg.contains("net::err")||msg.contains("failed to load resource")?"resource-load":
+            msg.contains("unhandled")||msg.contains("promise")?"promise-error":"other";
+        String feature="none";
+        for(String known:new String[]{"replaceall","structuredclone","findlast","randomuuid","atob","resizeobserver","intersectionobserver","androidgooglesignin","google.accounts","optional chaining","nullish coalescing"}){
+            if(msg.contains(known)){feature=known.replace(' ','-');break;}
+        }
+        log("console level="+level+" category="+category+" feature="+feature+" line="+Math.max(0,m.lineNumber())+" "+route(m.sourceId()));
+    }
     public static void nativeSample(boolean play,long pos,long duration){log("native_media playing_requested="+play+" position_ms="+pos+" duration_ms="+duration);}
     public static void media(String action,boolean result){log("media_action="+action+" handled="+result);}
-    public static void sample(WebView w){
-        if(w==null||!providerPage(w.getUrl()))return;
+    public static void sample(WebView w){sample(w,null);}
+    public static void sample(WebView w,Runnable done){
+        if(w==null||!providerPage(w.getUrl())){if(done!=null)done.run();return;}
         // Nothing user-entered or text-bearing is returned. Only role/category counts,
         // standard media state and resource timing (sanitized immediately by Java).
         final String js="(function(){try{let c={links:0,buttons:0,inputs:0,selects:0,headings:0,dialogs:0};"+
             "for(let k of Object.keys(c)){let q={links:'a[href]',buttons:'button,[role=button]',inputs:'input:not([type=hidden]),textarea',selects:'select',headings:'h1,h2,h3,[role=heading]',dialogs:'[role=dialog],dialog'}[k];c[k]=Array.from(document.querySelectorAll(q)).filter(e=>e.getClientRects().length>0).length;}"+
             "let m=Array.from(document.querySelectorAll('video,audio')).slice(0,4).map(e=>({kind:e.tagName,ready:e.readyState,paused:e.paused,seekable:e.seekable.length>0,error:e.error?e.error.code:0,position:Math.floor(e.currentTime||0),duration:Number.isFinite(e.duration)?Math.floor(e.duration):-1}));"+
             "let p=performance.getEntriesByType('resource').slice(-24).map(x=>({url:x.name,ms:Math.round(x.duration),bytes:x.transferSize||0}));"+
-            "return JSON.stringify({counts:c,media:m,timing:p});}catch(e){return '{}';}})()";
+            "let b=document.body,r=document.documentElement,st=b?getComputedStyle(b):null;"+
+            "let startup={elements:b?b.querySelectorAll('*').length:0,bodyChildren:b?b.children.length:0,textLength:b?(b.innerText||'').length:0,viewportW:innerWidth,viewportH:innerHeight,bodyW:b?b.offsetWidth:0,bodyH:b?b.offsetHeight:0,ready:document.readyState,hidden:st?st.display==='none'||st.visibility==='hidden':false,replaceAll:typeof String.prototype.replaceAll==='function',structuredClone:typeof window.structuredClone==='function',findLast:typeof Array.prototype.findLast==='function',randomUUID:!!(window.crypto&&typeof crypto.randomUUID==='function')};"+
+            "return JSON.stringify({counts:c,media:m,timing:p,startup:startup});}catch(e){return '{}';}})()";
         final String initial=w.getUrl();
         w.evaluateJavascript(js,result->{
-            if(!providerPage(w.getUrl())||!Objects.equals(initial,w.getUrl())||result==null||result.length()>50000)return;
             try{
+                if(!providerPage(w.getUrl())||!Objects.equals(initial,w.getUrl())||result==null||result.length()>50000)return;
                 Object outer=new JSONTokener(result).nextValue();JSONObject j=outer instanceof String?new JSONObject((String)outer):outer instanceof JSONObject?(JSONObject)outer:null;
                 if(j==null)return;JSONObject c=j.optJSONObject("counts");
                 if(c!=null)log("dom visible links="+c.optInt("links")+" buttons="+c.optInt("buttons")+" inputs="+c.optInt("inputs")+" selects="+c.optInt("selects")+" headings="+c.optInt("headings")+" dialogs="+c.optInt("dialogs"));
+                JSONObject z=j.optJSONObject("startup");
+                if(z!=null){
+                    String ready=z.optString("ready");if(!Arrays.asList("loading","interactive","complete").contains(ready))ready="unknown";
+                    log("startup ready="+ready+" elements="+z.optInt("elements")+" body_children="+z.optInt("bodyChildren")+" text_length="+z.optInt("textLength")+" viewport="+z.optInt("viewportW")+"x"+z.optInt("viewportH")+" body="+z.optInt("bodyW")+"x"+z.optInt("bodyH")+" body_hidden="+z.optBoolean("hidden")+" replace_all="+z.optBoolean("replaceAll")+" structured_clone="+z.optBoolean("structuredClone")+" find_last="+z.optBoolean("findLast")+" random_uuid="+z.optBoolean("randomUUID"));
+                }
                 JSONArray m=j.optJSONArray("media");if(m!=null)for(int i=0;i<Math.min(4,m.length());i++){
                     JSONObject x=m.optJSONObject(i);if(x==null)continue;
                     log("media kind="+("VIDEO".equals(x.optString("kind"))?"video":"audio")+" ready="+x.optInt("ready")+" paused="+x.optBoolean("paused")+" seekable="+x.optBoolean("seekable")+" error="+x.optInt("error")+" position_s="+x.optInt("position")+" duration_s="+x.optInt("duration"));
@@ -98,12 +125,12 @@ public final class Diagnostics {
                 JSONArray t=j.optJSONArray("timing");if(t!=null)for(int i=0;i<Math.min(24,t.length());i++){
                     JSONObject x=t.optJSONObject(i);if(x!=null)log("resource_timing "+route(x.optString("url"))+" duration_ms="+x.optInt("ms")+" observed_bytes="+x.optLong("bytes"));
                 }
-            }catch(Exception ignored){log("DOM sample unavailable");}
+            }catch(Exception ignored){log("DOM sample unavailable");}finally{if(done!=null)done.run();}
         });
     }
     public static void export(Activity a){
         String report; synchronized(Diagnostics.class){
-            StringBuilder b=new StringBuilder("Kol Haloshon v2 0.0.1 diagnostic report\nAndroid API: "+Build.VERSION.SDK_INT+"\n"+
+            StringBuilder b=new StringBuilder("Kol Haloshon v2 0.0.2 diagnostic report\nAndroid API: "+Build.VERSION.SDK_INT+"\n"+
                  "Observed WebView metadata; not a full network trace. No user text, titles, credentials, query values, full URLs, cookies or private header values.\n"+
                  "Events "+events.size()+" / "+LIMIT+", older events dropped "+discarded+"\n\n");
             for(String s:events)b.append(s).append('\n');report=b.toString();
@@ -111,7 +138,7 @@ public final class Diagnostics {
         final String text=report;new Thread(()->{
             Uri item=null;
             try{
-                String filename="Kol-Haloshon-v2-0.0.1-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".txt";
+                String filename="Kol-Haloshon-v2-0.0.2-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".txt";
                 ContentValues v=new ContentValues();v.put(MediaStore.Downloads.DISPLAY_NAME,filename);v.put(MediaStore.Downloads.MIME_TYPE,"text/plain");v.put(MediaStore.Downloads.RELATIVE_PATH,"Download/");v.put(MediaStore.Downloads.IS_PENDING,1);
                 item=a.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
                 if(item==null)throw new IllegalStateException();
