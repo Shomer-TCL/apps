@@ -81,7 +81,7 @@ jobs:
 
   kol-v2-baseline:
     if: ${{ inputs.input_asset_id == '975006206' }}
-    name: Kol v2 original split, single APK, package identity baseline
+    name: Kol v2 original parity and offline 0.0.1 diagnostics
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -102,14 +102,23 @@ jobs:
           umask 077
           gh api -H 'Accept: application/octet-stream' repos/Shomer-TCL/apps/releases/assets/975006206 > "$RUNNER_TEMP/kol-v2-input.xapk"
           printf '%s  %s\n' a592521b89bac7408f2fa7b8bf6a7c11a30ba35538b6e5b6bc4a8531ede891dd "$RUNNER_TEMP/kol-v2-input.xapk" | sha256sum -c
-      - name: Verify original, merged, renamed and Google-removed baseline offline
+      - name: Ensure host-only synthetic fixture generator
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq -o Acquire::Retries=3
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Verify original, merged, renamed and Google-removed baseline plus diagnostic candidate offline
         run: INPUT_XAPK="$RUNNER_TEMP/kol-v2-input.xapk" bash 'mod kol haloshon v2/baseline-ci.sh'
-      - name: Retain text-only baseline proof
+      - name: Retain exact modified diagnostic candidate and synthetic proof
         if: ${{ success() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: kol-v2-baseline-proof-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/kol-v2-proof/baseline.txt
+          path: |
+            ${{ runner.temp }}/kol-v2-proof/baseline.txt
+            ${{ runner.temp }}/kol-v2-proof/diagnostic.txt
+            ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.1-unsigned-tested.apk
           if-no-files-found: error
           retention-days: 7
       - name: Remove restricted input

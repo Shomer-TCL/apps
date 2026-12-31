@@ -14,7 +14,7 @@ def change_once(s,pattern,replacement):
     return s
 def main():
     p=argparse.ArgumentParser();p.add_argument('apk',type=Path);p.add_argument('apktool',type=Path);p.add_argument('out',type=Path);a=p.parse_args()
-    assert sha(a.apk)==BASE and not a.out.exists()
+    assert sha(a.apk)==BASE and sha(a.apktool)=="dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423" and not a.out.exists()
     with tempfile.TemporaryDirectory(prefix='kol2-no-google-') as t:
         root=Path(t)/'decoded'; tool=str(a.apktool.resolve())
         subprocess.run(['java','-jar',tool,'d','-r','-f',str(a.apk.resolve()),'-o',str(root)],check=True)

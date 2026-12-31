@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.shomer.kolh2.qa">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="30"/>
+    <application android:label="Kol v2 offline QA" android:debuggable="true"/>
+    <instrumentation android:name="com.shomer.kolh2.qa.Journey" android:targetPackage="com.shomer.kolh2" android:functionalTest="true"/>
+</manifest>

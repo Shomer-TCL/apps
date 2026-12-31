@@ -49,6 +49,18 @@ curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/relea
 python3 "$src/verify-merge.py" "$base/work/upstream.xapk" "$base/work/APKEditor.jar" "$bt" "$base/work/merged.apk"
 python3 "$src/package-baseline.py" "$base/work/merged.apk" "$base/work/renamed.apk"
 python3 "$src/remove-google-signin.py" "$base/work/renamed.apk" "$base/work/apktool.jar" "$base/work/no-google.apk"
+curl -fsSL --retry 2 --max-time 180 https://dl.google.com/android/repository/platform-30_r03.zip -o platform.zip
+printf '%s  %s\n' f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d84e platform.zip | sha256sum -c
+unzip -q platform.zip -d "$base/sdk"
+platform="$base/sdk/android-11/android.jar"
+curl -fsSL --retry 2 --max-time 120 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$base/work/ecj.jar"
+python3 "$src/build-diagnostic.py" "$base/work/no-google.apk" "$base/work/apktool.jar" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk"
+mkdir "$base/work/qa-classes" "$base/work/qa-dex"
+javac -source 8 -target 8 -cp "$platform" -d "$base/work/qa-classes" "$src/qa/Journey.java"
+jar cf "$base/work/qa.jar" -C "$base/work/qa-classes" .
+"$bt/d8" --min-api 29 --lib "$platform" --output "$base/work/qa-dex" "$base/work/qa.jar"
+"$bt/aapt" package -f -M "$src/qa/AndroidManifest.xml" -I "$platform" -F "$base/work/qa-unsigned.apk"
+(cd "$base/work/qa-dex"; zip -q "$base/work/qa-unsigned.apk" classes.dex)
 mkdir "$base/work/splits"
 unzip -q "$base/work/upstream.xapk" '*.apk' -d "$base/work/splits"
 fetch https://dl.google.com/android/repository/platform-tools_r37.0.4-linux.zip platform-tools.zip 9562182 ea47cb02c83c6194957d618fe62c3d68bccd7f38
@@ -151,7 +163,7 @@ done
 # Sign only local disposable packaging variants, never the original splits.
 keytool -genkeypair -alias offline -keystore "$base/local-test.jks" -storepass disposable123 -keypass disposable123 -dname 'CN=Disposable Kol v2 QA' -keyalg RSA -keysize 2048 -validity 2 -storetype PKCS12 >/dev/null
 chmod 600 "$base/local-test.jks"
-for f in merged renamed no-google; do
+for f in merged renamed no-google diagnostic qa-unsigned; do
  "$bt/zipalign" -f 4 "$base/work/$f.apk" "$base/$f-aligned.apk"
  "$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/$f-test.apk" "$base/$f-aligned.apk"
  "$bt/apksigner" verify "$base/$f-test.apk"
@@ -207,5 +219,38 @@ launch com.shomer.kolh2 MainActivity
 launch com.shomer.kolh2 PrefsActivity
 fence
 echo 'PASS: offline launch, merge, rename, coexistence and no-Google in-place update; actual provider web behavior NOT tested' >> "$proof/baseline.txt"
+# Initial diagnostic package uses versionCode 1: fresh install, upstream merged stays.
+"$ADB" uninstall com.shomer.kolh2
+"$ADB" install "$base/diagnostic-test.apk"
+"$ADB" install "$base/qa-unsigned-test.apk"
+"$ADB" shell dumpsys package com.shomer.kolh2 | grep -F 'versionCode=1 '
+"$ADB" shell pm path com.khl.www2 | grep -F package:
+# Offline synthetic video (silence/plain color) and two-page vector PDF.
+ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -f lavfi -i anullsrc=r=44100:cl=mono -t 30 -c:v libx264 -profile:v baseline -g 15 -pix_fmt yuv420p -c:a aac -b:a 48k -movflags +faststart "$base/qa-video.mp4"
+python3 - "$base/qa-pages.pdf" <<'PYPDF'
+import sys
+from pathlib import Path
+objs=[b'<< /Type /Catalog /Pages 2 0 R >>',b'<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 180] /Contents 5 0 R >>',b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 180] /Contents 6 0 R >>']
+for color in ('0.1 0.3 0.5','0.5 0.2 0.1'):
+ data=f'{color} rg 10 10 220 160 re f'.encode()
+ objs.append(b'<< /Length '+str(len(data)).encode()+b' >>\nstream\n'+data+b'\nendstream')
+out=bytearray(b'%PDF-1.4\n');offs=[0]
+for i,obj in enumerate(objs,1):
+ offs.append(len(out));out.extend(f'{i} 0 obj\n'.encode()+obj+b'\nendobj\n')
+x=len(out);out.extend(f'xref\n0 {len(offs)}\n0000000000 65535 f \n'.encode())
+for o in offs[1:]:out.extend(f'{o:010d} 00000 n \n'.encode())
+out.extend(f'trailer\n<< /Size {len(offs)} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n'.encode());Path(sys.argv[1]).write_bytes(out)
+PYPDF
+"$ADB" push "$base/qa-video.mp4" /data/local/tmp/qa-video.mp4
+"$ADB" push "$base/qa-pages.pdf" /data/local/tmp/qa-pages.pdf
+uid=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh2 | tr -d '\r')
+"$ADB" shell "mkdir -p /data/data/com.shomer.kolh2/files; cp /data/local/tmp/qa-video.mp4 /data/local/tmp/qa-pages.pdf /data/data/com.shomer.kolh2/files/; chown -R $uid:$uid /data/data/com.shomer.kolh2/files; restorecon -R /data/data/com.shomer.kolh2/files"
+fence
+timeout 240s "$ADB" shell am instrument -w com.shomer.kolh2.qa/com.shomer.kolh2.qa.Journey | tee "$proof/diagnostic.txt"
+grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/diagnostic.txt"
+grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
+fence
+sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
+cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.1-unsigned-tested.apk"
 sha256sum "$base/work/merged.apk" "$base/work/renamed.apk" "$base/work/no-google.apk" >> "$proof/baseline.txt"
 cat "$proof/baseline.txt"
