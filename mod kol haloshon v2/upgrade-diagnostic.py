@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Reproduce the helper-only 0.0.3 update from the exact prior published
-modified APK. The original engine and all prior resources stay byte-identical.
-No proprietary original XAPK is uploaded or required by this faster path."""
+"""Reproduce the 0.0.3 update from the exact prior published modified APK.
+No proprietary original XAPK is uploaded or required. All prior resources
+remain byte-identical; reassemble the original engine only for the proven
+nullable background-playback lifecycle bug and verify other methods."""
+
 import argparse, copy, hashlib, re, struct, subprocess, tempfile, zipfile
 from pathlib import Path
+import lifecycle_guard
 
 BASE='f236a900e010a0c80ae46ac985fa423e5a76dc0e2927949fe14244d92de4b1d5'
+APKTOOL='dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423'
 ECJ='29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29'
 ROOT=Path(__file__).resolve().parent
 ASSET='assets/shomer-keypad.js'
@@ -46,10 +50,15 @@ def upgrade_manifest(raw):
     return bytes(out)
 def main():
     p=argparse.ArgumentParser()
-    for a in ('base','ecj','platform','build_tools','out'):p.add_argument(a,type=Path)
-    a=p.parse_args();assert sha(a.base)==BASE and sha(a.ecj)==ECJ and not a.out.exists()
+    for a in ('base','apktool','ecj','platform','build_tools','out'):p.add_argument(a,type=Path)
+    a=p.parse_args();assert sha(a.base)==BASE and sha(a.apktool)==APKTOOL and sha(a.ecj)==ECJ and not a.out.exists()
     with tempfile.TemporaryDirectory(prefix='kol2-helper-upgrade-') as temp:
         temp=Path(temp);classes=temp/'classes';classes.mkdir();dex=temp/'dex';dex.mkdir()
+        root=temp/'prior-decoded';check=temp/'candidate-decoded';tool=str(a.apktool.resolve())
+        subprocess.run(['java','-jar',tool,'d','-r','-f',str(a.base.resolve()),'-o',str(root)],check=True)
+        lifecycle_guard.patch(root)
+        subprocess.run(['java','-jar',tool,'b','--no-apk','-f',str(root)],check=True)
+        engine=(root/'build/apk/classes.dex').read_bytes()
         sources=sorted(ROOT.glob('src/**/*.java'));assert len(sources)==4
         subprocess.run(['java','-jar',str(a.ecj.resolve()),'-1.8','-proc:none','-classpath',str(a.platform.resolve()),'-d',str(classes),*[str(s) for s in sources]],check=True)
         jar=temp/'helper.jar'
@@ -62,7 +71,7 @@ def main():
             assert ASSET not in old.namelist() and 'classes2.dex' in old.namelist()
             for e in old.infolist():
                 if SIGNATURE.fullmatch(e.filename) or e.filename=='stamp-cert-sha256':continue
-                data=(dex/'classes.dex').read_bytes() if e.filename=='classes2.dex' else upgrade_manifest(old.read(e.filename)) if e.filename=='AndroidManifest.xml' else old.read(e.filename)
+                data=engine if e.filename=='classes.dex' else (dex/'classes.dex').read_bytes() if e.filename=='classes2.dex' else upgrade_manifest(old.read(e.filename)) if e.filename=='AndroidManifest.xml' else old.read(e.filename)
                 new.writestr(copy.copy(e),data)
             new.writestr(zipfile.ZipInfo(ASSET,(1980,1,1,0,0,0)),(ROOT/ASSET).read_bytes())
         with zipfile.ZipFile(a.base) as old,zipfile.ZipFile(a.out) as new:
@@ -70,9 +79,10 @@ def main():
             assert set(new.namelist())-set(old.namelist())=={ASSET}
             removed=set(old.namelist())-set(new.namelist());assert all(SIGNATURE.fullmatch(n) or n=='stamp-cert-sha256' for n in removed)
             changed={n for n in new.namelist() if n in old.namelist() and new.read(n)!=old.read(n)}
-            assert changed=={'AndroidManifest.xml','classes2.dex'},changed
-            assert old.read('classes.dex')==new.read('classes.dex')
+            assert changed=={'AndroidManifest.xml','classes.dex','classes2.dex'},changed
             print('PASS unchanged prior runtime entries:',len(set(new.namelist())&set(old.namelist())-changed))
-            print('PASS manifest changed only versionName last UTF-16 byte and versionCode; original engine preserved')
+            print('PASS manifest changed only versionName last UTF-16 byte and versionCode; original resources unchanged')
+        subprocess.run(['java','-jar',tool,'d','-r','-f',str(a.out.resolve()),'-o',str(check)],check=True)
+        lifecycle_guard.verify_roundtrip(root,check)
         print('Diagnostic 0.0.3 unsigned SHA256',sha(a.out),'size',a.out.stat().st_size)
 if __name__=='__main__':main()

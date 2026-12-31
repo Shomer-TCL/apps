@@ -5,6 +5,7 @@ No provider media requests, credentials, or vendor code committed.
 """
 import argparse, copy, hashlib, re, struct, subprocess, tempfile, zipfile
 from pathlib import Path
+import lifecycle_guard
 BASE='8eecae2da2d55bf5483e8ae11118dc817f73c6f5a55f8d641b17133118519221'
 APKTOOL='dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423'
 ECJ='29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29'
@@ -93,6 +94,7 @@ def patch(root):
     s=once(s,r'(\.method public final onConsoleMessage\(Landroid/webkit/ConsoleMessage;\)Z).*?\.end method',
         lambda m:m[1]+'\n    .locals 1\n    invoke-static {p1}, '+DIAG+'->console(Landroid/webkit/ConsoleMessage;)V\n    const/4 v0, 0x1\n    return v0\n.end method')
     f.write_text(s)
+    lifecycle_guard.patch(root)
 def main():
     p=argparse.ArgumentParser()
     for n in ('base','apktool','ecj','platform','build_tools','out'):p.add_argument(n,type=Path)

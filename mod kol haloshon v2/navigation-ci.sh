@@ -56,7 +56,8 @@ printf '%s  %s\n' f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d8
 unzip -q platform.zip -d "$base/sdk"
 platform="$base/sdk/android-11/android.jar"
 curl -fsSL --retry 2 --max-time 120 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$base/work/ecj.jar"
-python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
+curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
+python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/apktool.jar" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
 cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.3-unsigned-candidate.apk"
 (cd "$proof"; sha256sum kolh2-0.0.3-unsigned-candidate.apk > candidate.sha256)
 mkdir "$base/work/qa-classes" "$base/work/qa-dex"

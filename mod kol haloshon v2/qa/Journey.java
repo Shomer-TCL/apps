@@ -66,6 +66,54 @@ public final class Journey extends Instrumentation{
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("visible native menu selection not found: "+label);
     }
+    Boolean policy(Activity home,WebView w)throws Exception{
+        AtomicReference<Boolean> activityValue=new AtomicReference<>(),webValue=new AtomicReference<>();
+        AtomicReference<Throwable> problem=new AtomicReference<>();
+        runOnMainSync(()->{
+            try{
+                java.lang.reflect.Field r=home.getClass().getDeclaredField("R"),o=w.getClass().getDeclaredField("o");
+                r.setAccessible(true);o.setAccessible(true);activityValue.set((Boolean)r.get(home));webValue.set((Boolean)o.get(w));
+            }catch(Throwable t){problem.set(t);}
+        });
+        if(problem.get()!=null)throw new AssertionError(problem.get());
+        check(activityValue.get()!=null&&activityValue.get().equals(webValue.get()),"activity and WebView retain same non-null background policy");
+        return activityValue.get();
+    }
+    Activity settingsFromShortcut(WebView w)throws Exception{
+        ActivityMonitor monitor=addMonitor("com.khl.www2.PrefsActivity",null,false);option(3);
+        Activity settings=waitForMonitorWithTimeout(monitor,5000);check(settings!=null,"native Settings shortcut invokes verified original toolbar action");
+        waitFor(600);
+        AtomicReference<Integer> visibility=new AtomicReference<>();
+        runOnMainSync(()->visibility.set(w.getWindowVisibility()));
+        check(visibility.get()!=View.VISIBLE,"original WebView window really backgrounded by Settings");
+        return settings;
+    }
+    void returnFromSettings(Activity settings,WebView w){
+        finish(settings);waitFor(800);
+        AtomicReference<Integer> visibility=new AtomicReference<>();
+        runOnMainSync(()->visibility.set(w.getWindowVisibility()));
+        check(visibility.get()==View.VISIBLE,"original WebView returned to foreground");
+    }
+    Boolean toggleBackgroundPreference(SharedPreferences prefs,Boolean before){
+        for(int attempt=0;attempt<2;attempt++){
+            key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
+            if(prefs.contains("background_play")&&(before==null||prefs.getBoolean("background_play",false)!=before)){
+                Boolean value=prefs.getBoolean("background_play",false);check(true,"physical original Settings toggle persisted "+value);return value;
+            }
+        }
+        throw new AssertionError("physical original Settings switch did not change");
+    }
+    void testNullVisibilityGuard(WebView w)throws Exception{
+        AtomicReference<Throwable> problem=new AtomicReference<>();
+        runOnMainSync(()->{
+            try{
+                java.lang.reflect.Field o=w.getClass().getDeclaredField("o");o.setAccessible(true);Object original=o.get(w);
+                java.lang.reflect.Method callback=w.getClass().getMethod("onWindowVisibilityChanged",int.class);
+                try{o.set(w,null);callback.invoke(w,View.INVISIBLE);}finally{o.set(w,original);callback.invoke(w,View.VISIBLE);}
+            }catch(Throwable t){problem.set(t);}
+        });
+        check(problem.get()==null,"synthetic early null lifecycle invokes normal visibility without crash");
+    }
     void option(int index)throws Exception{
         String[] rows={"Page controls","Search field","Downloads","Settings","Online playback keys","Theme","Export diagnostics"};
         key(KeyEvent.KEYCODE_SOFT_LEFT);waitSelection(rows[0]);
@@ -105,9 +153,19 @@ public final class Journey extends Instrumentation{
             key(KeyEvent.KEYCODE_SOFT_LEFT);waitSelection("Page controls");key(KeyEvent.KEYCODE_DPAD_DOWN);waitSelection("Search field");
             key(KeyEvent.KEYCODE_DPAD_UP);waitSelection("Page controls");screenshot("native-options-selection");
             key(KeyEvent.KEYCODE_SOFT_RIGHT);check(has(home,"Options")&&getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==1,"physical Back leaves menu without changing theme");
-            android.app.Instrumentation.ActivityMonitor settingsMonitor=addMonitor("com.khl.www2.PrefsActivity",null,false);
-            option(3);Activity openedSettings=waitForMonitorWithTimeout(settingsMonitor,5000);
-            check(openedSettings!=null,"native Settings shortcut invokes verified original toolbar action");finish(openedSettings);waitFor(800);
+            SharedPreferences background=getTargetContext().getSharedPreferences(getTargetContext().getPackageName()+"_preferences",0);
+            check(!background.contains("background_play"),"prior synthetic app has no explicit background setting");
+            Boolean initial=policy(home,w);check(initial,"original TRUE constructor policy retained when preference absent");
+            Activity openedSettings=settingsFromShortcut(w);returnFromSettings(openedSettings,w);
+            Boolean afterUntouched=background.contains("background_play")?background.getBoolean("background_play",false):initial;
+            check(policy(home,w).equals(afterUntouched),"returning from untouched Settings retains original known/default policy");
+            openedSettings=settingsFromShortcut(w);
+            Boolean oldValue=background.contains("background_play")?background.getBoolean("background_play",false):null;
+            Boolean first=toggleBackgroundPreference(background,oldValue);returnFromSettings(openedSettings,w);
+            check(policy(home,w).equals(first),"first explicit background switch value reaches both original fields");
+            openedSettings=settingsFromShortcut(w);Boolean second=toggleBackgroundPreference(background,first);returnFromSettings(openedSettings,w);
+            check(!first.equals(second)&&policy(home,w).equals(second),"both explicit true/false switch policies preserved");
+            testNullVisibilityGuard(w);
             load(w,"<html dir='rtl'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:4px}button,input,[role=button],a{display:block;width:200px;height:32px;margin:3px;border:1px solid #888}</style><body>"+
                 "<button id='first' onclick='window.hit=1'><span tabindex='0'>First control</span></button><input id='q' type='search' value='PRIVATE_NAV_INPUT' placeholder='Find synthetic lesson'>"+
                 "<div id='role' role='button' onclick='window.hit=2'>Role control</div><a href='https://outside.invalid/' onclick='window.hit=99'>External link</a></body></html>");
