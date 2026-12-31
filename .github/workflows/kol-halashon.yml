@@ -119,6 +119,7 @@ jobs:
             ${{ runner.temp }}/kol-v2-proof/baseline.txt
             ${{ runner.temp }}/kol-v2-proof/diagnostic.txt
             ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.1-unsigned-tested.apk
+            ${{ runner.temp }}/kol-v2-proof/qa-*.png
           if-no-files-found: error
           retention-days: 7
       - name: Remove restricted input

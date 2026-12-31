@@ -42,6 +42,13 @@ public final class Journey extends Instrumentation{
         if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++){ListView l=findList(g.getChildAt(i));if(l!=null)return l;}}
         return null;
     }
+    void screenshot(String name)throws Exception{
+        android.graphics.Bitmap b=getUiAutomation().takeScreenshot();
+        check(b!=null,"synthetic screenshot captured "+name);
+        try(FileOutputStream out=new FileOutputStream(new File(getTargetContext().getFilesDir(),"qa-"+name+".png"))){
+            check(b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"screenshot written "+name);
+        }finally{b.recycle();}
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
@@ -57,11 +64,11 @@ public final class Journey extends Instrumentation{
             key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
             check("1".equals(val("window.hit||0",w)),"semantic D-pad OK activates original button");
             key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
-            check("2".equals(val("window.hit||0",w)),"semantic D-pad down selects next control");
+            check("2".equals(val("window.hit||0",w)),"semantic D-pad down selects next control");screenshot("home-light");
             // Theme menu is first-class native: Options -> original menu, online keys, Theme, diagnostics.
             key(KeyEvent.KEYCODE_SOFT_LEFT);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
             key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
-            check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark preference persisted by physical keys");
+            check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark preference persisted by physical keys");screenshot("home-dark");
             key(KeyEvent.KEYCODE_SOFT_LEFT);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
             waitFor(1800);
             String data=null;
@@ -71,12 +78,12 @@ public final class Journey extends Instrumentation{
             check(data!=null&&data.contains("Kol Haloshon v2 0.0.1")&&data.contains("webview=")&&data.contains("physical_key="),"actual diagnostic export contains technical observations");
             check(!data.contains("https://www.kolhalashon.com/he/regularSite/home/app")&&!data.contains("window.hit")&&!data.contains("AndroidGoogleSignIn"),"diagnostic output excludes raw URLs and page code");
             finish(home);
-            Activity prefs=open("PrefsActivity",null);check(has(prefs,"Options")&&has(prefs,"Back"),"settings native footer");finish(prefs);
+            Activity prefs=open("PrefsActivity",null);check(has(prefs,"Options")&&has(prefs,"Back"),"settings native footer");screenshot("settings-dark");finish(prefs);
             Activity list=open("LocalFilesBrowser",new Intent().putExtra("playInBackground",false));check(has(list,"Options")&&has(list,"Back"),"local downloads native footer");finish(list);
             String files=getTargetContext().getFilesDir().getAbsolutePath();
             Activity player=open("MediaPlayer",new Intent().putExtra("shiur","file://"+files+"/qa-video.mp4").putExtra("playInBackground",false));
             waitFor(2500);
-            check(has(player,"Options")&&has(player,"Back"),"local Media3 player native footer");
+            check(has(player,"Options")&&has(player,"Back"),"local Media3 player native footer");screenshot("player-dark");
             check(((Long)playerValue(player,"z"))>5000,"synthetic video duration decoded");
             long pos=(Long)playerValue(player,"u");check(pos>0,"native video advanced");
             key(KeyEvent.KEYCODE_DPAD_CENTER);check(!((Boolean)playerValue(player,"A")),"physical OK pauses native playback");
@@ -86,7 +93,7 @@ public final class Journey extends Instrumentation{
             Activity pdf=open("PdfViewerActivity",new Intent().putExtra("pdf_file",files+"/qa-pages.pdf"));waitFor(1200);
             check(has(pdf,"Next page")&&has(pdf,"Back"),"native PDF footer");
             AtomicReference<ListView> pages=new AtomicReference<>();runOnMainSync(()->pages.set(findList(pdf.getWindow().getDecorView())));
-            check(pages.get()!=null&&pages.get().getCount()==2,"synthetic PDF opens with both pages");
+            check(pages.get()!=null&&pages.get().getCount()==2,"synthetic PDF opens with both pages");screenshot("pdf-dark");
             key(KeyEvent.KEYCODE_DPAD_CENTER);check(pages.get().getSelectedItemPosition()==1,"physical OK turns PDF page");finish(pdf);
             result.putString("stream","PASS "+checks+" Android offline diagnostic checks\n");
             finish(Activity.RESULT_OK,result);
