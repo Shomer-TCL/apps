@@ -167,9 +167,18 @@ launch() {
  "$ADB" shell am start -W -n "$pkg/com.khl.www2.$class" "$@" | tee "$base/launch.txt"
  grep -F 'Status: ok' "$base/launch.txt"
  sleep 4
- "$ADB" shell dumpsys activity activities | grep -E "mResumedActivity.*$pkg/com.khl.www2.$class"
- "$ADB" shell pidof "$pkg" >/dev/null
- echo "PASS: $pkg/$class launch" >> "$proof/baseline.txt"
+ # The original intentionally launches a custom tab if the installed WebView
+ # has a positive major version below 100. Preserve/verify this parity.
+ local current
+ current=$("$ADB" shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -4)
+ if [[ "$class" == MainActivity ]] && grep -Fq 'org.chromium.webview_shell' <<<"$current"; then
+   "$ADB" shell dumpsys webviewupdate | grep -E 'Current WebView package.*\([1-9][0-9]?\.' | tee -a "$proof/baseline.txt"
+   echo "PASS: $pkg original old-WebView external fallback (offline)" >> "$proof/baseline.txt"
+ else
+   grep -Eq "$pkg/(com.khl.www2.)?$class|$pkg/\.$class" <<<"$current"
+   "$ADB" shell pidof "$pkg" >/dev/null
+   echo "PASS: $pkg/$class launch" >> "$proof/baseline.txt"
+ fi
 }
 # Start from original, compare original and merged packages on same guest without sharing app state.
 fence
