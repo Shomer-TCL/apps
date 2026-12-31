@@ -81,7 +81,7 @@ jobs:
 
   kol-v2-baseline:
     if: ${{ inputs.input_asset_id == '975006206' }}
-    name: Kol v2 original parity and offline 0.0.2 diagnostics
+    name: Kol v2 original parity and offline 0.0.3 diagnostics
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -118,7 +118,7 @@ jobs:
           path: |
             ${{ runner.temp }}/kol-v2-proof/baseline.txt
             ${{ runner.temp }}/kol-v2-proof/diagnostic.txt
-            ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.2-unsigned-tested.apk
+            ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.3-unsigned-tested.apk
             ${{ runner.temp }}/kol-v2-proof/qa-*.png
           if-no-files-found: error
           retention-days: 7

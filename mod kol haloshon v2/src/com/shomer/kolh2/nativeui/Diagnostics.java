@@ -94,6 +94,22 @@ public final class Diagnostics {
     }
     public static void nativeSample(boolean play,long pos,long duration){log("native_media playing_requested="+play+" position_ms="+pos+" duration_ms="+duration);}
     public static void media(String action,boolean result){log("media_action="+action+" handled="+result);}
+    private static String known(String value,String... allowed){for(String a:allowed)if(a.equals(value))return a;return "unknown";}
+    private static int bounded(JSONObject j,String key,int low,int high){return Math.max(low,Math.min(high,j.optInt(key,low)));}
+    public static void navUnavailable(String reason){log("navigation result="+known(reason,"queue-full","unavailable"));}
+    public static void navigation(String action,JSONObject j,boolean routeChanged){
+        // Never log raw JSON. Explicit categories and bounded integers only;
+        // labels in the transient native chooser are ignored completely.
+        String op=known(action,"up","down","left","right","ok","exit-edit","reset","search","controls","choose","inspect");
+        String result=known(j.optString("result"),"focus","scroll-focus","scroll","edge","none","editing","edit","edit-exit","focus-failed","blocked","stale","delivered","inspect","reset","controls","search-unavailable","error");
+        String selected=known(j.optString("selected"),"none","link","button","edit","search","select","toggle","control");
+        String active=known(j.optString("active"),"none","link","button","edit","search","select","toggle","control");
+        log("navigation action="+op+" result="+result+" selected="+selected+" active="+active+" editing="+j.optBoolean("editing")+" visible="+j.optBoolean("selectedVisible")+" route_changed="+routeChanged+
+            " viewport="+bounded(j,"width",0,4096)+"x"+bounded(j,"height",0,4096)+" selected_xy="+bounded(j,"x",-1,4096)+","+bounded(j,"y",-1,4096)+" scroll_y="+bounded(j,"scrollY",0,1000000));
+        JSONObject r=j.optJSONObject("roles");
+        if(r!=null)log("navigation inventory total="+bounded(j,"total",0,600)+" visible="+bounded(j,"visible",0,600)+" modal="+j.optBoolean("modal")+" scope="+known(j.optString("scope"),"page","panel","modal")+" capped="+j.optBoolean("capped")+" scroll_containers="+bounded(j,"scrolls",0,1200)+" frames="+bounded(j,"frames",0,1200)+
+            " links="+bounded(r,"link",0,600)+" buttons="+bounded(r,"button",0,600)+" edit="+bounded(r,"edit",0,600)+" search="+bounded(r,"search",0,600)+" selects="+bounded(r,"select",0,600)+" toggles="+bounded(r,"toggle",0,600)+" other="+bounded(r,"control",0,600));
+    }
     public static void sample(WebView w){sample(w,null);}
     public static void sample(WebView w,Runnable done){
         if(w==null||!providerPage(w.getUrl())){if(done!=null)done.run();return;}
@@ -130,7 +146,7 @@ public final class Diagnostics {
     }
     public static void export(Activity a){
         String report; synchronized(Diagnostics.class){
-            StringBuilder b=new StringBuilder("Kol Haloshon v2 0.0.2 diagnostic report\nAndroid API: "+Build.VERSION.SDK_INT+"\n"+
+            StringBuilder b=new StringBuilder("Kol Haloshon v2 0.0.3 diagnostic report\nAndroid API: "+Build.VERSION.SDK_INT+"\n"+
                  "Observed WebView metadata; not a full network trace. No user text, titles, credentials, query values, full URLs, cookies or private header values.\n"+
                  "Events "+events.size()+" / "+LIMIT+", older events dropped "+discarded+"\n\n");
             for(String s:events)b.append(s).append('\n');report=b.toString();
@@ -138,7 +154,7 @@ public final class Diagnostics {
         final String text=report;new Thread(()->{
             Uri item=null;
             try{
-                String filename="Kol-Haloshon-v2-0.0.2-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".txt";
+                String filename="Kol-Haloshon-v2-0.0.3-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".txt";
                 ContentValues v=new ContentValues();v.put(MediaStore.Downloads.DISPLAY_NAME,filename);v.put(MediaStore.Downloads.MIME_TYPE,"text/plain");v.put(MediaStore.Downloads.RELATIVE_PATH,"Download/");v.put(MediaStore.Downloads.IS_PENDING,1);
                 item=a.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
                 if(item==null)throw new IllegalStateException();

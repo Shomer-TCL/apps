@@ -44,6 +44,8 @@ test -f "${INPUT_XAPK:?private upstream input file required}"
 cp -- "$INPUT_XAPK" "$base/work/upstream.xapk"
 printf '%s  %s\n' a592521b89bac7408f2fa7b8bf6a7c11a30ba35538b6e5b6bc4a8531ede891dd "$base/work/upstream.xapk" | sha256sum -c
 unset INPUT_XAPK GH_TOKEN
+curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/apps/releases/download/kol-halashon-v2-v0.0.2/shomer-kol-haloshon-v2-0.0.2.apk -o "$base/work/prior.apk"
+printf '%s  %s\n' f236a900e010a0c80ae46ac985fa423e5a76dc0e2927949fe14244d92de4b1d5 "$base/work/prior.apk" | sha256sum -c
 curl -fsSL --retry 2 --max-time 120 https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar -o "$base/work/APKEditor.jar"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 python3 "$src/verify-merge.py" "$base/work/upstream.xapk" "$base/work/APKEditor.jar" "$bt" "$base/work/merged.apk"
@@ -163,7 +165,7 @@ done
 # Sign only local disposable packaging variants, never the original splits.
 keytool -genkeypair -alias offline -keystore "$base/local-test.jks" -storepass disposable123 -keypass disposable123 -dname 'CN=Disposable Kol v2 QA' -keyalg RSA -keysize 2048 -validity 2 -storetype PKCS12 >/dev/null
 chmod 600 "$base/local-test.jks"
-for f in merged renamed no-google diagnostic qa-unsigned; do
+for f in merged renamed no-google prior diagnostic qa-unsigned; do
  "$bt/zipalign" -f 4 "$base/work/$f.apk" "$base/$f-aligned.apk"
  "$bt/apksigner" sign --ks "$base/local-test.jks" --ks-pass pass:disposable123 --ks-key-alias offline --out "$base/$f-test.apk" "$base/$f-aligned.apk"
  "$bt/apksigner" verify "$base/$f-test.apk"
@@ -219,11 +221,17 @@ launch com.shomer.kolh2 MainActivity
 launch com.shomer.kolh2 PrefsActivity
 fence
 echo 'PASS: offline launch, merge, rename, coexistence and no-Google in-place update; actual provider web behavior NOT tested' >> "$proof/baseline.txt"
-# Initial diagnostic package uses versionCode 2: fresh install, upstream merged stays.
+# New helper-only navigation test also runs against a full original rebuild.
 "$ADB" uninstall com.shomer.kolh2
-"$ADB" install "$base/diagnostic-test.apk"
+"$ADB" install "$base/prior-test.apk"
 "$ADB" install "$base/qa-unsigned-test.apk"
-"$ADB" shell dumpsys package com.shomer.kolh2 | grep -F 'versionCode=2 '
+timeout 120s "$ADB" shell am instrument -w -r -e phase prior com.shomer.kolh2.qa/com.shomer.kolh2.qa.Journey | tee "$proof/prior.txt"
+grep -E 'PASS prior release [0-9]+ checks' "$proof/prior.txt"
+grep -F 'INSTRUMENTATION_CODE: -1' "$proof/prior.txt"
+uid_before=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh2 | tr -d '\r')
+"$ADB" install -r "$base/diagnostic-test.apk"
+"$ADB" shell dumpsys package com.shomer.kolh2 | grep -F 'versionCode=3 '
+test "$("$ADB" shell stat -c %u /data/data/com.shomer.kolh2 | tr -d '\r')" = "$uid_before"
 "$ADB" shell pm path com.khl.www2 | grep -F package:
 # Offline synthetic video (silence/plain color) and two-page vector PDF.
 ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -f lavfi -i anullsrc=r=44100:cl=mono -t 30 -c:v libx264 -profile:v baseline -g 15 -pix_fmt yuv420p -c:a aac -b:a 48k -movflags +faststart "$base/qa-video.mp4"
@@ -251,8 +259,8 @@ grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/diagnostic.txt"
 grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
 fence
 sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
-cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.2-unsigned-tested.apk"
-for pic in home-light home-dark settings-dark player-dark pdf-dark; do
+cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.3-unsigned-tested.apk"
+for pic in home-light home-dark native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
  "$ADB" pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png"
 done
 sha256sum "$base/work/merged.apk" "$base/work/renamed.apk" "$base/work/no-google.apk" >> "$proof/baseline.txt"

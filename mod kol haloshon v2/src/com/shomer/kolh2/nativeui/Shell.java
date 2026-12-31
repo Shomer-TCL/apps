@@ -5,6 +5,9 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.database.DataSetObserver;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.os.*;
 import android.text.TextUtils;
 import android.view.*;
@@ -47,10 +50,10 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         Screen s=screens.get(a);if(s==null){s=new Screen(a);screens.put(a,s);Diagnostics.screen(a);}
         s.visible=true;s.install();if(s.p!=null&&s.p.dark!=new Palette(a).dark)s.apply();main.removeCallbacks(s.tick);main.post(s.tick);
     }
-    public void onActivityPaused(Activity a){Screen s=screens.get(a);if(s!=null){s.visible=false;s.pressed=-1;main.removeCallbacks(s.tick);}}
+    public void onActivityPaused(Activity a){Screen s=screens.get(a);if(s!=null){s.visible=false;s.pressed=-1;s.portal.pause();main.removeCallbacks(s.tick);}}
     public void onActivityStopped(Activity a){}
     public void onActivitySaveInstanceState(Activity a,Bundle b){}
-    public void onActivityDestroyed(Activity a){Screen s=screens.remove(a);if(s!=null){s.visible=false;main.removeCallbacks(s.tick);s.clearAdapter();}}
+    public void onActivityDestroyed(Activity a){Screen s=screens.remove(a);if(s!=null){s.visible=false;main.removeCallbacks(s.tick);s.clearAdapter();s.portal.close();}}
     static boolean softLeft(int k){return k==KeyEvent.KEYCODE_SOFT_LEFT||k==KeyEvent.KEYCODE_F1||k==KeyEvent.KEYCODE_MENU;}
     static boolean softRight(int k){return k==KeyEvent.KEYCODE_SOFT_RIGHT||k==KeyEvent.KEYCODE_F2;}
     static boolean ok(int k){return k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER;}
@@ -60,10 +63,10 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         return s.handle(e);
     }
     static final class Screen{
-        final Activity a;final String kind;
-        Palette p;LinearLayout shell,chrome,footer;FrameLayout body;TextView title,center,info;ProgressBar progress;ListView list;Rows rows;Dialog dialog;
+        final Activity a;final String kind;final PortalNav portal;
+        Palette p;LinearLayout shell,chrome,footer;FrameLayout body;TextView title,center,backLabel,info;ProgressBar progress;ListView list;Rows rows;Dialog dialog;
         boolean visible,full,onlineMedia,webEditable,repeated;int pressed=-1;long lastRepeat,lastSample,pressTime;
-        Screen(Activity a){this.a=a;kind=a.getClass().getSimpleName();}
+        Screen(Activity a){this.a=a;kind=a.getClass().getSimpleName();portal=new PortalNav(a);}
         boolean player(){return kind.equals("MediaPlayer");}
         boolean pdf(){return kind.equals("PdfViewerActivity");}
         boolean web(){return kind.equals("MainActivity");}
@@ -72,7 +75,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         final Runnable tick=new Runnable(){public void run(){
             if(!visible||a.isFinishing()||a.isDestroyed())return;
             install();if(player())refreshPlayer();
-            if(web()&&SystemClock.elapsedRealtime()-lastSample>=8000){lastSample=SystemClock.elapsedRealtime();Diagnostics.sample(webView());readEditable();}
+            if(web()&&SystemClock.elapsedRealtime()-lastSample>=8000){lastSample=SystemClock.elapsedRealtime();Diagnostics.sample(webView());if(!onlineMedia)portal.send(webView(),"inspect",p.accent,Screen.this::webState);}
             main.postDelayed(this,500);
         }};
         void install(){
@@ -101,7 +104,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
                 chrome.addView(progress,new LinearLayout.LayoutParams(-1,dp(a,5)));
             }
             footer=new LinearLayout(a);footer.setGravity(Gravity.CENTER_VERTICAL);footer.setBackgroundColor(p.card);
-            TextView left=label(a,"Options",p.accent,13),right=label(a,"Back",p.accent,13);left.setGravity(Gravity.CENTER);right.setGravity(Gravity.CENTER);
+            TextView left=label(a,"Options",p.accent,13),right=label(a,"Back",p.accent,13);left.setGravity(Gravity.CENTER);right.setGravity(Gravity.CENTER);backLabel=right;
             center=label(a,player()?"Play/Pause":pdf()?"Next page":"OK",p.text,13);center.setGravity(Gravity.CENTER);
             footer.addView(left,new LinearLayout.LayoutParams(0,-1,1));footer.addView(center,new LinearLayout.LayoutParams(0,-1,1));footer.addView(right,new LinearLayout.LayoutParams(0,-1,1));
             left.setOnClickListener(v->options());right.setOnClickListener(v->back());center.setOnClickListener(v->activate());
@@ -119,6 +122,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             if(web()){
                 View toolbar=a.findViewById(TOOLBAR);if(toolbar!=null){ViewGroup.LayoutParams lp=toolbar.getLayoutParams();lp.height=dp(a,32);toolbar.setLayoutParams(lp);toolbar.setBackgroundColor(p.card);styleText(toolbar);}
                 WebView w=webView();if(w!=null){ViewGroup.LayoutParams lp=w.getLayoutParams();if(lp instanceof ViewGroup.MarginLayoutParams){((ViewGroup.MarginLayoutParams)lp).topMargin=dp(a,32);w.setLayoutParams(lp);}w.setBackgroundColor(p.page);}
+                if(!onlineMedia)portal.send(w,"inspect",p.accent,this::webState);
             } else if(!player()){
                 styleText(body);
                 if(kind.equals("PrefsActivity"))body.postDelayed(()->{if(visible&&!a.isFinishing())styleText(body);},600);
@@ -135,20 +139,20 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         void styleText(View x){
             if(x instanceof WebView)return;
             if(x instanceof ImageView){if(web())((ImageView)x).setColorFilter(p.text);return;}
-            if(x instanceof TextView){TextView t=(TextView)x;t.setTextColor(p.text);if(t.getTextSize()>dp(a,17))t.setTextSize(15);
+            if(x instanceof TextView){TextView t=(TextView)x;t.setTextColor(p.text);if(web())for(Drawable d:t.getCompoundDrawablesRelative())if(d!=null)d.mutate().setTint(p.text);if(t.getTextSize()>dp(a,17))t.setTextSize(15);
                 int id=t.getId();if(id==0x7f0a024e||id==0x7f0a022f){ViewGroup.LayoutParams lp=t.getLayoutParams();lp.height=dp(a,32);t.setLayoutParams(lp);t.setGravity(Gravity.CENTER_VERTICAL);t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);}}
             if(x instanceof ViewGroup){ViewGroup g=(ViewGroup)x;for(int i=0;i<g.getChildCount();i++)styleText(g.getChildAt(i));}
         }
         ListView findList(View x){if(x instanceof ListView)return (ListView)x;if(x instanceof ViewGroup){ViewGroup g=(ViewGroup)x;for(int i=0;i<g.getChildCount();i++){ListView l=findList(g.getChildAt(i));if(l!=null)return l;}}return null;}
         boolean ownedKey(int k){
             return softLeft(k)||softRight(k)||(full&&k==KeyEvent.KEYCODE_BACK)||(player()&&(ok(k)||direction(k)))||
-                    (list!=null&&(ok(k)||direction(k)))||(web()&&Diagnostics.providerPage(webView()==null?null:webView().getUrl())&&!webEditable&&(ok(k)||direction(k)));
+                    (list!=null&&(ok(k)||direction(k)))||(web()&&Diagnostics.providerPage(webView()==null?null:webView().getUrl())&&((webEditable&&k==KeyEvent.KEYCODE_BACK)||(!webEditable&&(ok(k)||direction(k)))));
         }
         boolean handle(KeyEvent e){
             int k=e.getKeyCode();if(!ownedKey(k))return false;
             if(e.getAction()==KeyEvent.ACTION_DOWN){
                 if(e.getRepeatCount()==0){pressed=k;pressTime=e.getDownTime();repeated=false;lastRepeat=SystemClock.uptimeMillis();return true;}
-                if(pressed==k&&pressTime==e.getDownTime()&&(k==21||k==22||(!player()&&!web()&&(k==19||k==20)))&&SystemClock.uptimeMillis()-lastRepeat>=140){
+                if(pressed==k&&pressTime==e.getDownTime()&&(k==21||k==22||(!player()&&(k==19||k==20)))&&SystemClock.uptimeMillis()-lastRepeat>=140){
                     lastRepeat=SystemClock.uptimeMillis();repeated=true;action(k,true);
                 }return true;
             }
@@ -157,14 +161,14 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         }
         void action(int k,boolean repeat){
             Diagnostics.key(k,repeat?"repeat":"release");
-            if(softLeft(k)){options();return;}if(softRight(k)||(full&&k==KeyEvent.KEYCODE_BACK)){back();return;}
+            if(softLeft(k)){options();return;}if(softRight(k)||(full&&k==KeyEvent.KEYCODE_BACK)||(web()&&webEditable&&k==KeyEvent.KEYCODE_BACK)){back();return;}
             if(player()){if(ok(k))toggle();else if(k==21||k==22)seek(k==21?-10000:10000);else if(k==19)fullscreen();else if(k==20)rotate();return;}
             if(web()){if(onlineMedia)webAction(k);else webNav(k);return;}
             if(list!=null){if(ok(k)){activate();return;}if(direction(k))move(k==19||k==21?-1:1);}
         }
-        void back(){if(full){fullscreen();return;}a.onBackPressed();}
+        void back(){if(full){fullscreen();return;}if(web()&&webEditable){portal.send(webView(),"exit-edit",p.accent,this::webState);PortalNav.keyboard(a,webView(),false);return;}a.onBackPressed();}
         void activate(){
-            if(player()){toggle();return;}if(web()){if(onlineMedia)webAction(23);else webNav(23);return;}
+            if(player()){toggle();return;}if(web()){if(onlineMedia)webAction(23);else if(webEditable){WebView w=webView();if(w!=null){long t=SystemClock.uptimeMillis();w.dispatchKeyEvent(new KeyEvent(t,t,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ENTER,0));w.dispatchKeyEvent(new KeyEvent(t,t,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_ENTER,0));}}else webNav(23);return;}
             if(list!=null){if(pdf()){move(1);return;}int pos=list.getSelectedItemPosition();if(pos<0)pos=list.getFirstVisiblePosition();
                 if(pos>=0&&pos<list.getCount()){View child=list.getChildAt(pos-list.getFirstVisiblePosition());if(child!=null)list.performItemClick(child,pos,list.getItemIdAtPosition(pos));}return;}
             View v=a.getCurrentFocus();if(v!=null&&v.isClickable())v.performClick();
@@ -180,17 +184,84 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         void fullscreen(){full=!full;title.setVisibility(full?View.GONE:View.VISIBLE);chrome.setVisibility(full?View.GONE:View.VISIBLE);
             a.getWindow().getDecorView().setSystemUiVisibility(full?5894:0);Diagnostics.media("fullscreen",full);}
         void rotate(){boolean land=a.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;a.setRequestedOrientation(land?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);}
-        void readEditable(){WebView w=webView();if(w==null||!Diagnostics.providerPage(w.getUrl()))return;
-            w.evaluateJavascript("(function(){let e=document.activeElement;return !!(e&&(e.isContentEditable||e.matches('input,textarea,select')));})()",v->webEditable="true".equals(v));}
+        void webState(JSONObject value){
+            if(!web()||onlineMedia||!visible)return;
+            if(value==null){webEditable=false;center.setText("OK");backLabel.setText("Back");return;}
+            boolean editing=value.optBoolean("editing");webEditable=editing;
+            String role=value.optString("selected"),result=value.optString("result");
+            if(editing){center.setText("Enter");backLabel.setText("Done");if("edit".equals(result))PortalNav.keyboard(a,webView(),true);}
+            else {
+                backLabel.setText("Back");
+                center.setText("search".equals(role)||"edit".equals(role)||"select".equals(role)?"Edit":value.optBoolean("selectedVisible")?"Open":"OK");
+                if("edit-exit".equals(result))PortalNav.keyboard(a,webView(),false);
+            }
+            if("blocked".equals(result))Toast.makeText(a,"External page unavailable",Toast.LENGTH_SHORT).show();
+            if("stale".equals(result))Toast.makeText(a,"Page changed. Select again.",Toast.LENGTH_SHORT).show();
+            if("search-unavailable".equals(result))Toast.makeText(a,"Use Page controls or the search button",Toast.LENGTH_SHORT).show();
+            if("delivered".equals(result))main.postDelayed(()->{if(visible&&!onlineMedia)portal.send(webView(),"inspect",p.accent,this::webState);},350);
+        }
         void webNav(int k){
             WebView w=webView();if(w==null||!Diagnostics.providerPage(w.getUrl()))return;
-            // Semantic elements only, no coordinate clicks and no URL construction.
-            String js="(function(){let el=document.activeElement;if(el&&(el.isContentEditable||el.matches('input,textarea,select')))return 'editable';"+
-              "let a=Array.from(document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=menuitem],[tabindex]')).filter(e=>!e.disabled&&e.getClientRects().length>0&&e.getAttribute('aria-hidden')!=='true'&&e.getAttribute('tabindex')!=='-1');"+
-              "if(!a.length)return 'none';let i=a.indexOf(el);if("+(ok(k)?"true":"false")+"){if(i<0){a[0].focus();return 'focus';}if(a[i].matches('input,textarea,select')){a[i].focus();return 'editable';}a[i].click();return 'activate';}"+
-              "let next;if(i<0)next=a[0];else{let r=el.getBoundingClientRect();let x=r.left+r.width/2,y=r.top+r.height/2;let best=Infinity;for(let v of a){if(v===el)continue;let c=v.getBoundingClientRect(),dx=c.left+c.width/2-x,dy=c.top+c.height/2-y;let d="+(k==19?"-dy":k==20?"dy":k==21?"-dx":"dx")+",cross="+(k==19||k==20?"Math.abs(dx)":"Math.abs(dy)")+";if(d<=2)continue;let score=d+3*cross;if(score<best){next=v;best=score;}}}"+
-              "if(!next){window.scrollBy("+(k==21?"-80":k==22?"80":"0")+","+(k==19?"-90":k==20?"90":"0")+");return 'scroll';}next.focus();next.scrollIntoView({block:'nearest',inline:'nearest'});return next.matches('input,textarea,select')?'editable':'focus';})()";
-            w.requestFocus();w.evaluateJavascript(js,v->{webEditable="\"editable\"".equals(v);Diagnostics.media("web_semantic_key",v!=null);});
+            // A physical tap only changes logical selection. Explicit OK is
+            // needed to enter edit mode; actual text/caret keys then go to
+            // the original WebView and Done/Back exits without leaving the site.
+            String op=ok(k)?"ok":k==19?"up":k==20?"down":k==21?"left":"right";
+            if(!webEditable)w.requestFocus();
+            portal.send(w,op,p.accent,this::webState);
+        }
+        void pageControls(){
+            WebView w=webView();
+            portal.send(w,"controls",p.accent,value->{
+                if(!visible||value==null)return;
+                JSONObject controls=value.optJSONObject("controls");if(controls==null)return;
+                JSONArray items=controls.optJSONArray("items");int token=controls.optInt("token",-1);
+                if(items==null||items.length()==0||token<0){Toast.makeText(a,"No visible page controls. Use arrows to scroll.",Toast.LENGTH_SHORT).show();return;}
+                ArrayList<String> names=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+                for(int i=0;i<Math.min(80,items.length());i++){
+                    JSONObject item=items.optJSONObject(i);if(item==null)continue;
+                    final int index=item.optInt("i",-1);if(index<0||index>=80)continue;
+                    String role=item.optString("kind"),label=item.optString("label");
+                    // These labels are displayed only in this temporary menu.
+                    // They are not persisted or passed to Diagnostics.
+                    String type="link".equals(role)?"Link":"search".equals(role)?"Search":"edit".equals(role)||"select".equals(role)?"Edit":"toggle".equals(role)?"Toggle":"Action";
+                    if(label.length()>96)label=label.substring(0,96);
+                    label=label.replaceAll("[\\x00-\\x1f\\x7f]"," ").trim();
+                    names.add(label.isEmpty()?type+" "+(i+1):label);
+                    actions.add(()->portal.send(webView(),"choose",index,token,p.accent,this::webState));
+                }
+                if(!names.isEmpty())menu("Page controls",names,actions);
+            });
+        }
+        void appMenu(){
+            View toolbar=a.findViewById(TOOLBAR);
+            ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+            if(toolbar!=null){
+                try{
+                    Object raw=toolbar.getClass().getMethod("getMenu").invoke(toolbar);
+                    if(raw instanceof android.view.Menu){
+                        android.view.Menu m=(android.view.Menu)raw;
+                        for(int i=0;i<m.size();i++){
+                            android.view.MenuItem item=m.getItem(i);
+                            if(!item.isVisible()||!item.isEnabled()||item.getTitle()==null||item.getTitle().length()==0)continue;
+                            final int id=item.getItemId();labels.add(item.getTitle().toString());
+                            actions.add(()->{if(!m.performIdentifierAction(id,0)){View v=a.findViewById(id);if(v!=null&&v.isShown()&&v.isClickable())v.performClick();}});
+                        }
+                    }
+                }catch(Exception ignored){}
+                if(labels.isEmpty())toolbarActions(toolbar,labels,actions);
+            }
+            if(!labels.isEmpty()){menu("App menu",labels,actions);return;}
+            try{if(toolbar!=null)toolbar.getClass().getMethod("showOverflowMenu").invoke(toolbar);else a.openOptionsMenu();}catch(Exception e){a.openOptionsMenu();}
+        }
+        void toolbarActions(View v,ArrayList<String> labels,ArrayList<Runnable> actions){
+            if(!v.isShown()||!v.isEnabled()||labels.size()>=12)return;
+            if(v.isClickable()){
+                CharSequence text=v.getContentDescription();
+                if((text==null||text.length()==0)&&v instanceof TextView)text=((TextView)v).getText();
+                if((text==null||text.length()==0))text=v.getTooltipText();
+                if(text!=null&&text.length()>0){labels.add(text.toString());actions.add(v::performClick);return;}
+            }
+            if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)toolbarActions(g.getChildAt(i),labels,actions);}
         }
         void webAction(int k){WebView w=webView();if(w==null||!Diagnostics.providerPage(w.getUrl()))return;
             String op=ok(k)?"toggle":k==21?"back":k==22?"forward":k==19?"fullscreen":"rotate";
@@ -204,8 +275,17 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         }
         void options(){
             ArrayList<String> names=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
-            if(web()){names.add("Original app menu");actions.add(()->{View t=a.findViewById(TOOLBAR);try{if(t!=null)t.getClass().getMethod("showOverflowMenu").invoke(t);else a.openOptionsMenu();}catch(Exception e){a.openOptionsMenu();}});
-                names.add(onlineMedia?"Online navigation mode":"Online playback keys");actions.add(()->{onlineMedia=!onlineMedia;center.setText(onlineMedia?"Play/Pause":"OK");});}
+            if(web()){
+                if(webEditable){portal.send(webView(),"exit-edit",p.accent,this::webState);PortalNav.keyboard(a,webView(),false);}
+                names.add("Page controls");actions.add(()->{onlineMedia=false;pageControls();});
+                names.add("Search field");actions.add(()->{onlineMedia=false;portal.send(webView(),"search",p.accent,this::webState);});
+                names.add("Original app menu");actions.add(this::appMenu);
+                names.add(onlineMedia?"Online navigation mode":"Online playback keys");actions.add(()->{
+                    onlineMedia=!onlineMedia;
+                    if(onlineMedia){portal.send(webView(),"exit-edit",p.accent,null);PortalNav.keyboard(a,webView(),false);webEditable=false;center.setText("Play/Pause");backLabel.setText("Back");}
+                    else portal.send(webView(),"inspect",p.accent,this::webState);
+                });
+            }
             if(list!=null&&!pdf()){names.add("Item actions");actions.add(()->{int i=list.getSelectedItemPosition();if(i<0)i=list.getFirstVisiblePosition();View v=list.getChildAt(i-list.getFirstVisiblePosition());if(v!=null&&list.getOnItemLongClickListener()!=null)list.getOnItemLongClickListener().onItemLongClick(list,v,i,list.getItemIdAtPosition(i));});}
             if(player()){names.add("Restart");actions.add(()->{try{Object o=playerObject();if(o!=null)seek(-Math.max(0L,(Long)call(o,"u",new Class<?>[0])));}catch(Exception ignored){}});names.add("Fullscreen");actions.add(this::fullscreen);names.add("Rotate");actions.add(this::rotate);}
             names.add("Theme");actions.add(this::theme);names.add("Export diagnostics");actions.add(()->{if(web())Diagnostics.sample(webView(),()->Diagnostics.export(a));else Diagnostics.export(a);});

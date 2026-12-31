@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Offline instrumentation only; generated test fixtures and synthetic HTML. */
 public final class Journey extends Instrumentation{
-    int checks;Activity activity;
-    @Override public void onCreate(Bundle args){super.onCreate(args);start();}
+    int checks;Activity activity;boolean prior;
+    @Override public void onCreate(Bundle args){super.onCreate(args);prior="prior".equals(args.getString("phase"));start();}
     void check(boolean pass,String label){if(!pass)throw new AssertionError(label);checks++;System.out.println("KOL2_QA_PASS "+label);}
     void waitFor(long ms){SystemClock.sleep(ms);waitForIdleSync();}
     void key(int k){long t=SystemClock.uptimeMillis();sendKeySync(new KeyEvent(t,t,KeyEvent.ACTION_DOWN,k,0));sendKeySync(new KeyEvent(t,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,k,0));waitFor(300);}
@@ -49,35 +49,87 @@ public final class Journey extends Instrumentation{
             check(b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"screenshot written "+name);
         }finally{b.recycle();}
     }
+    void option(int index){
+        key(KeyEvent.KEYCODE_SOFT_LEFT);
+        for(int i=0;i<index;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+    }
+    void chooseTheme(int option,int selection){
+        option(option);for(int i=0;i<selection;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+        key(KeyEvent.KEYCODE_DPAD_CENTER);
+    }
+    void load(WebView w,String html){
+        runOnMainSync(()->w.loadDataWithBaseURL("https://www.kolhalashon.com/he/regularSite/home/app",html,"text/html","UTF-8",null));waitFor(1500);
+    }
+    String selected(WebView w)throws Exception{
+        return val("JSON.parse(window.__shomerKeypad3.run('inspect',0,0,'#1b57b0')).selected",w).replace("\"","");
+    }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
             Activity home=open("MainActivity",null);
             check(has(home,"Options")&&has(home,"Back"),"in-app main and visible native softkeys");
+            if(prior){
+                // Exercise the actual released 0.0.2 UI, not a preseeded
+                // preference file. The exact same disposable test certificate
+                // will be used for the ordinary replacement install.
+                chooseTheme(2,2);
+                check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"prior 0.0.2 theme set using actual keys");
+                try(FileOutputStream marker=new FileOutputStream(new File(getTargetContext().getFilesDir(),"qa-upgrade-marker"))){marker.write("retained".getBytes("UTF-8"));}
+                finish(home);result.putString("stream","PASS prior release "+checks+" checks\n");finish(Activity.RESULT_OK,result);return;
+            }
+            check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"prior actual theme retained through ordinary in-place upgrade");
+            check(new File(getTargetContext().getFilesDir(),"qa-upgrade-marker").isFile(),"prior app data retained through ordinary in-place upgrade");
             WebView w=home.findViewById(0x7f0a025f);check(w!=null,"dedicated WebView retained on Android 11");
-            runOnMainSync(()->w.loadDataWithBaseURL("https://www.kolhalashon.com/he/regularSite/home/app",
-                "<html><body><button style='display:block' id='first' onclick='window.hit=1'>One</button><button style='display:block' id='second' onclick='window.hit=2'>Two</button></body></html>","text/html","UTF-8",null));
-            waitFor(1200);
+            chooseTheme(4,1);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==1,"Light theme chosen through scrollable native options");
+            load(w,"<html dir='rtl'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:4px}button,input,[role=button],a{display:block;width:200px;height:32px;margin:3px;border:1px solid #888}</style><body>"+
+                "<button id='first' onclick='window.hit=1'><span tabindex='0'>First control</span></button><input id='q' type='search' value='PRIVATE_NAV_INPUT' placeholder='Find synthetic lesson'>"+
+                "<div id='role' role='button' onclick='window.hit=2'>Role control</div><a href='https://outside.invalid/' onclick='window.hit=99'>External link</a></body></html>");
             val("console.error('Uncaught SyntaxError: Unexpected token PRIVATE_QA_FIXTURE');true",w);
             check("undefined".equals(val("typeof window.AndroidGoogleSignIn",w).replace("\"","")),"Google sign-in bridge absent");
             check("object".equals(val("typeof window.AndroidPdfViewer",w).replace("\"","")),"PDF bridge preserved");
             check("object".equals(val("typeof window.AndroidBlobDownload",w).replace("\"","")),"blob bridge preserved");
-            key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
-            check("1".equals(val("window.hit||0",w)),"semantic D-pad OK activates original button");
-            key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
-            check("2".equals(val("window.hit||0",w)),"semantic D-pad down selects next control");screenshot("home-light");
-            // Theme menu is first-class native: Options -> original menu, online keys, Theme, diagnostics.
-            key(KeyEvent.KEYCODE_SOFT_LEFT);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
+            key(KeyEvent.KEYCODE_DPAD_DOWN);
+            check("button".equals(selected(w)),"actual physical Down selects first semantic control");
+            check("true".equals(val("JSON.parse(window.__shomerKeypad3.run('inspect',0,0,'#1b57b0')).total===4",w)),"nested decorative tabindex does not create duplicate stop");
+            check("true".equals(val("Array.from(document.documentElement.children).some(e=>e.style.pointerEvents==='none'&&e.style.display==='block')",w)),"visible focus outline rendered");screenshot("home-light");
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("1".equals(val("window.hit||0",w)),"physical OK activates original handler");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);check("search".equals(selected(w)),"Down highlights search field");
+            check("false".equals(val("document.activeElement.id==='q'",w)),"search highlight does not enter edit");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);check("2".equals(val("window.hit||0",w)),"role without tabindex activates and search did not trap keys");
+            key(KeyEvent.KEYCODE_DPAD_UP);check("search".equals(selected(w)),"Up returns to search");
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("true".equals(val("document.activeElement.id==='q'",w)),"explicit physical OK enters search");
+            check(has(home,"Done"),"native footer exposes Done in edit mode");
+            key(KeyEvent.KEYCODE_MOVE_END);key(KeyEvent.KEYCODE_A);
+            check("true".equals(val("document.querySelector('#q').value!=='PRIVATE_NAV_INPUT'",w)),"physical text key reaches original field while editing");
+            key(KeyEvent.KEYCODE_SOFT_RIGHT);check("false".equals(val("document.activeElement.id==='q'",w)),"Done exits edit without navigating away");
+            check("true".equals(val("document.querySelector('#q').value!=='PRIVATE_NAV_INPUT'",w)),"Done preserves typed search");
             key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
-            check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark preference persisted by physical keys");screenshot("home-dark");
-            key(KeyEvent.KEYCODE_SOFT_LEFT);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
+            check("2".equals(val("window.hit||0",w)),"external anchor cannot be activated");
+            option(0);screenshot("native-page-controls");key(KeyEvent.KEYCODE_DPAD_CENTER);
+            check("1".equals(val("window.hit||0",w)),"native Page controls chooses actual visible original item");
+            option(1);check("true".equals(val("document.activeElement.id==='q'",w)),"Search field action opens unique semantic field");key(KeyEvent.KEYCODE_SOFT_RIGHT);
+            load(w,"<html><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0}button{display:block;width:198px;height:32px;margin:2px}#drawer{position:fixed;top:0;left:0;bottom:0;width:92%;background:white;z-index:100}#pane{height:105px;overflow-y:auto}</style>"+
+                "<button id='background' onclick='window.bad=1'>Background</button><div id='drawer'><input type='search' placeholder='Search fixture' style='height:26px;width:190px'>"+
+                "<button onclick=\"document.querySelector('#drawer').remove()\">Close</button><div id='pane'><button onclick='window.hit=1'>Item 1</button><button onclick='window.hit=2'>Item 2</button><button onclick='window.hit=3'>Item 3</button><button onclick='window.hit=4'>Item 4</button><button onclick='window.hit=5'>Item 5</button><button onclick='window.hit=6'>Item 6</button><button onclick='window.hit=7'>Item 7</button></div></div></html>");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);check("search".equals(selected(w)),"front drawer receives initial navigation");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);
+            for(int i=0;i<9;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+            check("true".equals(val("document.querySelector('#pane').scrollTop>0",w)),"nested scroll container actually scrolls with physical Down");
+            key(KeyEvent.KEYCODE_DPAD_CENTER);check("true".equals(val("window.hit>=4&&!window.bad",w)),"later nested item activates without background click");screenshot("drawer-scroll");
+            val("history.pushState({},'', '/he/regularSite/search/app');true",w);
+            check("none".equals(selected(w)),"same-document route resets stale selection");
+            // Native theme and diagnostic actions remain accessible when the
+            // options list itself scrolls on a 240x320 keypad screen.
+            chooseTheme(4,2);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"Dark theme persisted by physical keys");screenshot("home-dark");
+            option(5);
             waitFor(1800);
             String data=null;
-            try(Cursor c=getTargetContext().getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"_display_name LIKE ?",new String[]{"Kol-Haloshon-v2-0.0.2-%.txt"},"_id DESC")){
+            try(Cursor c=getTargetContext().getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"_display_name LIKE ?",new String[]{"Kol-Haloshon-v2-0.0.3-%.txt"},"_id DESC")){
                 if(c!=null&&c.moveToFirst()){Uri u=ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,c.getLong(0));try(InputStream in=getTargetContext().getContentResolver().openInputStream(u)){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];for(int n;(n=in.read(b))>0;)out.write(b,0,n);data=out.toString("UTF-8");}}
             }
-            check(data!=null&&data.contains("Kol Haloshon v2 0.0.2")&&data.contains("webview=")&&data.contains("physical_key=")&&data.contains("category=syntax-error")&&data.contains("startup ready="),"actual diagnostic export contains technical observations");
-            check(!data.contains("https://www.kolhalashon.com/he/regularSite/home/app")&&!data.contains("window.hit")&&!data.contains("AndroidGoogleSignIn")&&!data.contains("PRIVATE_QA_FIXTURE"),"diagnostic output excludes raw URLs and page code");
+            check(data!=null&&data.contains("Kol Haloshon v2 0.0.3")&&data.contains("webview=")&&data.contains("physical_key=")&&data.contains("category=syntax-error")&&data.contains("startup ready=")&&data.contains("navigation action=down result=")&&data.contains("navigation inventory")&&data.contains("result=edit")&&data.contains("result=delivered"),"actual diagnostic export contains technical observations");
+            check(!data.contains("https://www.kolhalashon.com/he/regularSite/home/app")&&!data.contains("window.hit")&&!data.contains("AndroidGoogleSignIn")&&!data.contains("PRIVATE_QA_FIXTURE")&&!data.contains("PRIVATE_NAV_INPUT")&&!data.contains("First control")&&!data.contains("Find synthetic lesson")&&!data.contains("outside.invalid"),"diagnostic output excludes raw URLs and page code");
             finish(home);
             Activity prefs=open("PrefsActivity",null);check(has(prefs,"Options")&&has(prefs,"Back"),"settings native footer");screenshot("settings-dark");finish(prefs);
             Activity list=open("LocalFilesBrowser",new Intent().putExtra("playInBackground",false));check(has(list,"Options")&&has(list,"Back"),"local downloads native footer");finish(list);

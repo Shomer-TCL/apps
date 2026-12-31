@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the initial 0.0.1 candidate from exact no-Google upstream baseline.
+"""Build the current 0.0.3 candidate from exact no-Google upstream baseline.
 Keep native original media/PDF/download engine, add Shomer shell and bounded diagnostics.
 No provider media requests, credentials, or vendor code committed.
 """
@@ -22,7 +22,7 @@ def setversion(raw):
     buf=bytearray();offsets=[];strings=[]
     for i in range(count):
         off=start+struct.unpack_from('<I',pool,28+i*4)[0];ln=struct.unpack_from('<H',pool,off)[0]
-        s=pool[off+2:off+2+ln*2].decode('utf-16le');strings.append(s);s='0.0.2' if s=='2.14' else s
+        s=pool[off+2:off+2+ln*2].decode('utf-16le');strings.append(s);s='0.0.3' if s=='2.14' else s
         b=s.encode('utf-16le');offsets.append(len(buf));buf+=struct.pack('<H',len(b)//2)+b+b'\0\0'
     assert strings.count('2.14')==1
     # A distinct launcher/Store label without altering bundled resources.
@@ -42,7 +42,7 @@ def setversion(raw):
                     a=i+36+20*j;name=struct.unpack_from('<I',rest,a+4)[0]
                     if strings[name]=='versionCode':
                         assert struct.unpack_from('<I',rest,a+16)[0]==20140
-                        struct.pack_into('<I',rest,a+16,2);changed+=1
+                        struct.pack_into('<I',rest,a+16,3);changed+=1
             if strings[name]=='application':
                 ast,sz,num=struct.unpack_from('<HHH',rest,i+24);assert ast==sz==20
                 for j in range(num):
@@ -104,7 +104,7 @@ def main():
         patch(root)
         subprocess.run(['java','-jar',tool,'b','--no-apk','-f',str(root)],check=True)
         sources=sorted(Path(__file__).resolve().parent.glob('src/**/*.java'))
-        assert len(sources)==3
+        assert len(sources)==4
         subprocess.run(['java','-jar',str(a.ecj.resolve()),'-1.8','-proc:none','-classpath',str(a.platform.resolve()),'-d',str(classes),*[str(s) for s in sources]],check=True)
         jar=temp/'shell.jar'
         with zipfile.ZipFile(jar,'w') as z:
@@ -119,6 +119,8 @@ def main():
                 if re.fullmatch(r'META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))',e.filename,re.I):continue
                 out.writestr(copy.copy(e),newdex if e.filename=='classes.dex' else setversion(src.read(e.filename)) if e.filename=='AndroidManifest.xml' else src.read(e.filename))
             out.writestr(zipfile.ZipInfo('classes2.dex',(1980,1,1,0,0,0)),helper)
+            assert 'assets/shomer-keypad.js' not in src.namelist()
+            out.writestr(zipfile.ZipInfo('assets/shomer-keypad.js',(1980,1,1,0,0,0)),(Path(__file__).resolve().parent/'assets/shomer-keypad.js').read_bytes())
         with zipfile.ZipFile(a.base) as src,zipfile.ZipFile(a.out) as out:
             assert out.testzip() is None
             assert {n for n in src.namelist() if n in out.namelist() and src.read(n)!=out.read(n)}=={'classes.dex','AndroidManifest.xml'}
