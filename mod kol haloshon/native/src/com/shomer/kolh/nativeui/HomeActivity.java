@@ -73,29 +73,29 @@ public final class HomeActivity extends Activity {
     private Row row(String id,String title,String sub,Runnable action){return new Row(id,title,sub,action);}
     private Screen curr(){return stack.peek();}
     @Override public void onCreate(Bundle state){
-        setTheme(Look.activityTheme(this));super.onCreate(state);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);
+        setTheme(Look.activityTheme(this));super.onCreate(state);PlaybackDiagnostics.homeOpen(this);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);
         store=new LegacyStore(this);history=new ListeningHistory(this);downloads=new Downloads(this);catalog=new Catalog(this);
         store.app.getSettings();he=Boolean.TRUE.equals(store.app.UseHebrew());
         home();String startup=getSharedPreferences("ShomerNative",0).getString("startup","home");if("search".equals(startup))searchMenu();else if("live".equals(startup))liveMenu();else if("library".equals(startup))library();PlayerGuide.showFirst(this,he);io.execute(()->{try{catalog.installIfMissing();main.post(()->maybeCatalog());}catch(Exception e){main.post(()->{if(!closed)notice(t("Catalog could not be initialized","לא ניתן להכין את המאגר"));});}});
     }
-    @Override protected void onResume(){super.onResume();active=true;if(!downloadReceiverRegistered){IntentFilter events=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);events.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);registerReceiver(downloadEvents,events);downloadReceiverRegistered=true;}if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
-    @Override protected void onPause(){active=false;pressed=-1;super.onPause();}
-    @Override protected void onDestroy(){closed=true;io.shutdownNow();mediaIo.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onResume(){super.onResume();PlaybackDiagnostics.add("home resumed");active=true;if(!downloadReceiverRegistered){IntentFilter events=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);events.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);registerReceiver(downloadEvents,events);downloadReceiverRegistered=true;}if(!stack.isEmpty()&&curr().key.equals("queue"))queueRows(curr()); if(curr()!=null&&curr().key.equals("home")){homeRows(curr());render();maybeCatalog();}}
+    @Override protected void onPause(){PlaybackDiagnostics.add("home paused");PlaybackDiagnostics.checkpoint();active=false;pressed=-1;super.onPause();}
+    @Override protected void onDestroy(){if(isFinishing()&&!isChangingConfigurations())PlaybackDiagnostics.homeClose();else PlaybackDiagnostics.add("home destroyed");closed=true;io.shutdownNow();mediaIo.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&look!=null){look.systemBars(this);TclMenuBar.afterContent(this);}}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);remember();render();}
     private void remember(){Screen s=curr();if(s!=null&&list!=null&&!s.loading){int p=list.getSelectedItemPosition();if(p>=0&&p<s.rows.size()){s.selection=p;s.selectedId=s.rows.get(p).id;}}}
-    private void push(Screen s){remember();stack.push(s);render();}
+    private void push(Screen s){PlaybackDiagnostics.add("screen enter="+s.key);remember();stack.push(s);render();}
     private void invalidate(Screen s){s.generation++;s.busy=false;if(s.future!=null)s.future.cancel(true);io.purge();mediaIo.purge();}
-    private void pop(){if(stack.size()>1){invalidate(stack.pop());Screen parent=curr();if(parent.key.equals("home")){videoOnly=false;homeRows(parent);}if(parent.filter&&parent.displayVideo!=videoOnly){if(parent.filterAction!=null)parent.filterAction.run();else refresh(parent);}else render();}else finish();}
+    private void pop(){if(stack.size()>1){Screen old=stack.pop();PlaybackDiagnostics.add("screen leave="+old.key);invalidate(old);Screen parent=curr();if(parent.key.equals("home")){videoOnly=false;homeRows(parent);}if(parent.filter&&parent.displayVideo!=videoOnly){if(parent.filterAction!=null)parent.filterAction.run();else refresh(parent);}else render();}else finish();}
     private void refresh(Screen s){if(curr()==s&&s.refresh!=null)s.refresh.run();}
     private boolean alive(Screen s,int g){return s!=null&&!closed&&stack.contains(s)&&s.generation==g;}
     private void load(Screen s,Callable<List<Row>> work){
-        if(curr()==s)remember();invalidate(s);final int g=s.generation;s.loading=true;s.displayVideo=videoOnly;
+        PlaybackDiagnostics.add("load screen="+s.key+" result=started");if(curr()==s)remember();invalidate(s);final int g=s.generation;s.loading=true;s.displayVideo=videoOnly;
         s.rows=new ArrayList<>(Collections.singletonList(row("loading",t("Loading…","טוען…"),t("Back to cancel","חזרה לביטול"),null)));
         if(curr()==s)render();s.future=io.submit(()->{
-            try{List<Row> result=work.call();main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=result;
+            try{List<Row> result=work.call();main.post(()->{if(!alive(s,g))return;PlaybackDiagnostics.add("load screen="+s.key+" result=success count="+result.size());s.loading=false;s.rows=result;
                 if(result.isEmpty())s.rows=new ArrayList<>(Collections.singletonList(row("empty",t("No items found","לא נמצאו פריטים"),t("Retry or go back","נסה שוב או חזור"),s.refresh)));if(curr()==s)render();
-            });}catch(Exception e){main.post(()->{if(!alive(s,g))return;s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Retry","נסה שוב"):(e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Check connection • Retry","בדוק חיבור • נסה שוב"))),s.refresh)));if(curr()==s)render();});}
+            });}catch(Exception e){main.post(()->{if(!alive(s,g))return;PlaybackDiagnostics.add("load screen="+s.key+" result=failed");s.loading=false;s.rows=new ArrayList<>(Collections.singletonList(row("error",t("Could not load","לא ניתן לטעון"),(e.getMessage()!=null&&e.getMessage().matches("Provider HTTP [0-9]{3}")?e.getMessage()+" • "+t("Retry","נסה שוב"):(e instanceof java.net.SocketTimeoutException?t("Provider timed out • Retry","תם זמן ההמתנה • נסה שוב"):t("Check connection • Retry","בדוק חיבור • נסה שוב"))),s.refresh)));if(curr()==s)render();});}
         });
     }
     private final class Adapter extends BaseAdapter{
@@ -135,7 +135,7 @@ public final class HomeActivity extends Activity {
         int pos=Math.max(0,Math.min(s.selection,s.rows.size()-1));if(s.selectedId!=null)for(int i=0;i<s.rows.size();i++)if(s.selectedId.equals(s.rows.get(i).id)){pos=i;break;}
         if(!s.rows.isEmpty()){list.setSelection(pos);s.selection=pos;}
     }
-    private void select(Screen s,int i){if(s!=curr()||s.loading||s.busy||i<0||i>=s.rows.size())return;remember();Runnable press=s.rows.get(i).press;if(press!=null)press.run();}
+    private void select(Screen s,int i){if(s!=curr()||s.loading||s.busy||i<0||i>=s.rows.size())return;remember();Runnable press=s.rows.get(i).press;if(press!=null){PlaybackDiagnostics.add("screen select="+s.key);press.run();}}
     private boolean custom(int code){return code==KeyEvent.KEYCODE_SOFT_LEFT||code==KeyEvent.KEYCODE_F1||code==KeyEvent.KEYCODE_MENU||code==KeyEvent.KEYCODE_SOFT_RIGHT||code==KeyEvent.KEYCODE_F2||code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_NUMPAD_ENTER;}
     @Override public boolean dispatchKeyEvent(KeyEvent e){if(custom(e.getKeyCode())){if(e.getAction()==KeyEvent.ACTION_DOWN)return onKeyDown(e.getKeyCode(),e);if(e.getAction()==KeyEvent.ACTION_UP)return onKeyUp(e.getKeyCode(),e);return true;}return super.dispatchKeyEvent(e);}
     @Override public boolean onKeyDown(int code,KeyEvent e){if(custom(code)){if(e.getRepeatCount()==0){pressed=code;keyEpoch=epoch;}return true;}return super.onKeyDown(code,e);}
@@ -165,7 +165,23 @@ public final class HomeActivity extends Activity {
         if(!original.key.equals("settings"))menuItem(menu,"settings",t("Settings","הגדרות"),this::settings);
         if(!original.key.equals("home"))menuItem(menu,"home",t("Home","בית"),()->{while(stack.size()>1)invalidate(stack.pop());videoOnly=false;render();});
         if(PlaybackService.hasActiveSession())menuItem(menu,"playing",t("Now playing","מנגן כעת"),this::returnToPlayer);
+        menuItem(menu,"diagnostics",t("Export diagnostics","ייצוא אבחון"),()->exportSession(false));
+        menuItem(menu,"previousdiagnostics",t("Export previous diagnostics","ייצוא אבחון קודם"),()->exportSession(true));
         push(menu);
+    }
+    private void exportSession(boolean previous){
+        requireStorage(()->{
+            final String report=previous?PlaybackDiagnostics.previousReport():PlaybackDiagnostics.report();
+            if(report.isEmpty()){notice(t("No previous diagnostics","אין אבחון קודם"));return;}
+            PlaybackDiagnostics.checkpoint();
+            new Thread(()->{try{
+                File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
+                File file=new File(dir,"Kol-Haloshon-"+(previous?"previous":"session")+"-0.1.6-"+System.currentTimeMillis()+".txt");
+                try(FileOutputStream out=new FileOutputStream(file)){out.write(report.getBytes("UTF-8"));}
+                android.media.MediaScannerConnection.scanFile(this,new String[]{file.getAbsolutePath()},new String[]{"text/plain"},null);
+                main.post(()->{if(!closed)notice(t("Saved to Downloads","נשמר בהורדות"));});
+            }catch(Exception e){main.post(()->{if(!closed)notice(t("Could not export report","לא ניתן לייצא"));});}},"KolSessionExport").start();
+        },true);
     }
     private boolean online(){ConnectivityManager cm=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);NetworkInfo n=cm==null?null:cm.getActiveNetworkInfo();return n!=null&&n.isConnected();}
     private void home(){
@@ -452,7 +468,7 @@ public final class HomeActivity extends Activity {
     private void playArchiveVideo(FileData f,String route){
         if(f.IsLiveFile||f.IsLocalFile||!f.Video)return;
         Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);
-        busy(s,()->provider.archiveVideoUri(f.FileName,f.HD,route),uri->{Intent p=playerIntent(uri,f.FileName,title,name,true,false,false,"adaptive");p.putExtra("archive",true).putExtra("hd",f.HD).putExtra("archiveRoute",route);startActivity(p);},mediaIo);
+        busy(s,()->{PlaybackDiagnostics.route("archive select route="+route+" result=attempt");try{String uri=provider.archiveVideoUri(f.FileName,f.HD,route);PlaybackDiagnostics.route("archive select route="+route+" result=resolved");return uri;}catch(Exception e){PlaybackDiagnostics.route("archive select route="+route+" result=failed");throw e;}},uri->{Intent p=playerIntent(uri,f.FileName,title,name,true,false,false,"adaptive");p.putExtra("archive",true).putExtra("hd",f.HD).putExtra("archiveRoute",route);startActivity(p);},mediaIo);
     }
     private void archiveVideoChoices(FileData f){
         String[] labels=f.HD?new String[]{t("Provider resolver","נתיב שרת"),t("HD compatibility route","נתיב תואם HD")}:

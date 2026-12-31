@@ -26,7 +26,7 @@ public final class PlayerActivity extends Activity {
     private final Runnable update=new Runnable(){public void run(){if(closed||!started)return;renderState();main.postDelayed(this,300);}};
     private String t(String en,String heb){return he?heb:en;}
     @Override public void onCreate(Bundle b){
-        setTheme(Look.activityTheme(this));super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        setTheme(Look.activityTheme(this));super.onCreate(b);PlaybackDiagnostics.init(this);PlaybackDiagnostics.add("native player created");requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         he=Boolean.TRUE.equals(new LegacyStore(this).app.UseHebrew());Intent i=getIntent();
         if(i.getBooleanExtra("return",false)){expected=PlaybackService.snapshot.spec;if(expected==null){finish();return;}}
         else try{expected=PlaybackService.Spec.get(i);Intent svc=new Intent(this,PlaybackService.class).putExtras(i.getExtras());
@@ -37,9 +37,9 @@ public final class PlayerActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);if(i.getBooleanExtra("return",false)){PlaybackService.Spec s=PlaybackService.snapshot.spec;if(s!=null&&!s.same(expected)){expected=s;id=0;createView();}}}
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("full",full);b.putBoolean("landscape",landscape);super.onSaveInstanceState(b);}
-    @Override protected void onStart(){super.onStart();started=true;main.post(update);}
-    @Override protected void onStop(){started=false;main.removeCallbacks(update);cancelPress();if(expected!=null&&expected.video&&!isChangingConfigurations()&&!closed)PlaybackService.command(id,"pause-video",0);super.onStop();}
-    @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);PlaybackService.attachSurface(surfaceToken,null);super.onDestroy();}
+    @Override protected void onStart(){super.onStart();PlaybackDiagnostics.add("native player started");started=true;main.post(update);}
+    @Override protected void onStop(){PlaybackDiagnostics.add("native player stopped");PlaybackDiagnostics.checkpoint();started=false;main.removeCallbacks(update);cancelPress();if(expected!=null&&expected.video&&!isChangingConfigurations()&&!closed)PlaybackService.command(id,"pause-video",0);super.onStop();}
+    @Override protected void onDestroy(){PlaybackDiagnostics.add("native player destroyed");closed=true;main.removeCallbacksAndMessages(null);PlaybackService.attachSurface(surfaceToken,null);super.onDestroy();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);cancelPress();screenEpoch++;applyLayout();}
     private void createView(){
         if(expected==null)return;screenEpoch++;cancelPress();PlaybackService.attachSurface(surfaceToken,null);attached=null;surfaceToken=SystemClock.elapsedRealtimeNanos();final long token=surfaceToken;
@@ -123,7 +123,7 @@ public final class PlayerActivity extends Activity {
             android.view.ViewGroup.LayoutParams current=surface.getLayoutParams();if(current.width!=w||current.height!=h)surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
         }}
         String status;
-        switch(ss.state){case PLAYING:status=ss.buffering?t("Buffering…","טוען…"):ss.videoUnconfirmed?t("Picture unconfirmed","תמונה לא אומתה"):t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=errorLabel(ss.errorReason);break;case COMPLETED:status=t("Finished","הסתיים");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
+        switch(ss.state){case PLAYING:status=ss.buffering?t("Buffering…","טוען…"):ss.videoUnconfirmed?t("Picture unconfirmed","תמונה לא אומתה"):t("Playing","מנגן");break;case PAUSED:status=t("Paused","מושהה");break;case ERROR:status=Provider.ARCHIVE_STANDARD.equals(expected.archiveRoute)?t("Standard failed","המקור הרגיל נכשל"):errorLabel(ss.errorReason);break;case COMPLETED:status=t("Finished","הסתיים");break;case STOPPED:status=t("Stopped","נעצר");break;default:status=t("Buffering…","טוען…");}
         String mode=expected.local?t("OFFLINE","ללא רשת"):expected.live?t("LIVE","חי"):expected.video?t("VIDEO","וידאו"):t("AUDIO","אודיו");
         state.setText(preview>=0?t("Seeking…","מדלג…"):mode+" • "+status);progress.setVisibility(ss.seekable?View.VISIBLE:View.GONE);
         String play=ss.state==PlaybackService.State.PLAYING?t("Ⅱ Pause","השהה"):ss.state==PlaybackService.State.ERROR?t("↻ Retry","נסה שוב"):t("▶ Play","נגן");
@@ -142,7 +142,7 @@ public final class PlayerActivity extends Activity {
         }
     }
     private String errorDetails(String reason){
-        int at=reason.indexOf('|');return errorLabel(reason)+(expected.live&&at>=0?"\n"+reason.substring(at+1):"");
+        int at=reason.indexOf('|');return (Provider.ARCHIVE_STANDARD.equals(expected.archiveRoute)?t("Standard source failed","המקור הרגיל נכשל")+"\n":"")+errorLabel(reason)+(expected.live&&at>=0?"\n"+reason.substring(at+1):"");
     }
     private void act(String action,int amount){
         if(id==0)return;
@@ -259,12 +259,12 @@ public final class PlayerActivity extends Activity {
         if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},781);return;
         }
-        final String report=PlaybackDiagnostics.report();
+        PlaybackDiagnostics.checkpoint();final String report=PlaybackDiagnostics.report();
         new Thread(()->{
             try{
                 java.io.File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                 if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("directory");
-                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.5-"+System.currentTimeMillis()+".txt");
+                java.io.File file=new java.io.File(dir,"Kol-Haloshon-playback-0.1.6-"+System.currentTimeMillis()+".txt");
                 try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(report.getBytes("UTF-8"));}
                 android.media.MediaScannerConnection.scanFile(this,new String[]{file.getAbsolutePath()},new String[]{"text/plain"},null);
                 main.post(()->Toast.makeText(this,t("Saved to Downloads","נשמר בהורדות"),Toast.LENGTH_LONG).show());

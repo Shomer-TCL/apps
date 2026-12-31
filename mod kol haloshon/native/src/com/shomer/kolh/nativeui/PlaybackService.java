@@ -61,7 +61,7 @@ public final class PlaybackService extends Service {
     private SurfaceHolder surface;private long surfaceToken,surfaceResumeGeneration;private int surfaceResume=-1;private int lastSaved=-1;private long lastSave;
     private TelephonyManager telephony;private PhoneStateListener calls;
     @Override public void onCreate(){
-        super.onCreate();instance=this;store=new LegacyStore(this);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+        super.onCreate();PlaybackDiagnostics.init(this);PlaybackDiagnostics.add("playback service created");instance=this;store=new LegacyStore(this);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
         thread=new HandlerThread("KolPlayback",android.os.Process.THREAD_PRIORITY_AUDIO);thread.start();work=new Handler(thread.getLooper());setupCalls();
         if(Build.VERSION.SDK_INT>=26){NotificationManager n=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);n.createNotificationChannel(new NotificationChannel(CHANNEL,"Kol Halashon playback",NotificationManager.IMPORTANCE_LOW));}
     }
@@ -131,7 +131,7 @@ public final class PlaybackService extends Service {
         if(!force&&request.same(spec)&&(state==State.PLAYING||state==State.PAUSED||state==State.LOADING)){publish();updateNotification();return;}
         save(false);releasePlayer();clearSleep();speedPercent=100;surfaceResume=-1;spec=request;generation=SystemClock.elapsedRealtimeNanos();if(generation==0)generation=1;
         final long token=generation;prepared=false;seeking=false;queuedSeek=-1;seekSequence++;wantPlay=!answered;focusResume=false;ringResume=ringing&&wantPlay;state=State.LOADING;buffering=false;errorReason="";duration=0;width=0;height=0;rendered=false;videoUnconfirmed=false;frameCheckDone=false;playStart=0;bufferStart=0;diagnosticTick=0;
-        if(!force)PlaybackDiagnostics.reset();PlaybackDiagnostics.add("start video="+request.video+" live="+request.live+" local="+request.local+" quality="+request.quality+" archive_route="+request.archiveRoute);
+        PlaybackDiagnostics.add("start video="+request.video+" live="+request.live+" local="+request.local+" quality="+request.quality+" archive_route="+request.archiveRoute);
         Integer immediate;
         synchronized(recentPositions){immediate=recentPositions.get(request.key);}
         pos=request.live?0:immediate!=null?immediate:store.position(request.key,request.display(),request.local);lastSaved=-1;lastSave=0;publish();updateNotification();
@@ -247,6 +247,7 @@ public final class PlaybackService extends Service {
     static void command(long id,String name,int amount){PlaybackService s=instance;if(s!=null&&s.work!=null)s.work.post(()->s.act(id,name,amount));}
     private void act(long id,String name,int amount){
         if(destroyed||id!=generation||spec==null)return;
+        if(name.matches("toggle|speed|sleep|seek|jump|pause-video|recover-video|retry|stop"))PlaybackDiagnostics.add("playback command="+name);
         if(name.equals("toggle")){if(state==State.ERROR||state==State.COMPLETED){start(spec);mainForeground();return;}wantPlay=!wantPlay;focusResume=false;ringResume=false;
             if(wantPlay)startPlay();else{pauseInternal();save(false);}return;}
         if(name.equals("speed")&&Build.VERSION.SDK_INT>=23&&!spec.video&&!spec.live&&amount>=75&&amount<=200){speedPercent=amount;if(state==State.PLAYING&&prepared)applySpeed();return;}
@@ -284,7 +285,7 @@ public final class PlaybackService extends Service {
     }
     @Override public IBinder onBind(Intent i){return null;}
     @Override public void onDestroy(){
-        destroyed=true;if(telephony!=null&&calls!=null)try{telephony.listen(calls,PhoneStateListener.LISTEN_NONE);}catch(RuntimeException ignored){}
+        PlaybackDiagnostics.add("playback service destroyed");PlaybackDiagnostics.checkpoint();destroyed=true;if(telephony!=null&&calls!=null)try{telephony.listen(calls,PhoneStateListener.LISTEN_NONE);}catch(RuntimeException ignored){}
         if(work!=null)work.post(()->{clearSleep();save(false);releasePlayer();abandonFocus();if(instance==this){instance=null;if(snapshot.state!=State.COMPLETED&&snapshot.state!=State.ERROR)snapshot=Snapshot.empty();}thread.quitSafely();});
         stopForeground(true);super.onDestroy();
     }

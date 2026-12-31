@@ -21,7 +21,7 @@ public final class HostedPlayerActivity extends Activity {
  private WebView web; private View custom; private WebChromeClient.CustomViewCallback customCallback;
  private FrameLayout frame; private LinearLayout root,bar; private TextView heading,status;
  private Look look; private String page; private boolean video,he,full,closed,visible,pageFailed;
- private boolean seekHeld;private int pressed=-1,device,epoch,pressEpoch;private long downTime;private int holdRepeats;
+ private String lastDiagnosticSample="";private boolean seekHeld;private int pressed=-1,device,epoch,pressEpoch;private long downTime;private int holdRepeats;
  private String t(String en,String heb){return he?heb:en;}
  private final Runnable sample=new Runnable(){public void run(){if(visible&&!closed){sampleMedia();main.postDelayed(this,3000);}}};
  private final Runnable held=new Runnable(){public void run(){
@@ -29,7 +29,7 @@ public final class HostedPlayerActivity extends Activity {
   seekHeld=true;holdRepeats++;seek((pressed==KeyEvent.KEYCODE_DPAD_LEFT?-1:1)*Math.min(125,25+holdRepeats*10));main.postDelayed(this,350);
  }};
  @Override public void onCreate(Bundle saved){
-  setTheme(Look.activityTheme(this));super.onCreate(saved);requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);
+  setTheme(Look.activityTheme(this));super.onCreate(saved);PlaybackDiagnostics.init(this);PlaybackDiagnostics.add("hosted player created");requestWindowFeature(Window.FEATURE_NO_TITLE);TclMenuBar.beforeContent(this);
   page=getIntent().getStringExtra("page");video=getIntent().getBooleanExtra("video",false);
   if(!HostedRoute.initial(page,video)){finish();return;}
   he=Boolean.TRUE.equals(new LegacyStore(this).app.UseHebrew());look=new Look(this);look.systemBars(this);
@@ -68,26 +68,26 @@ public final class HostedPlayerActivity extends Activity {
     return null; // WebView handles ordinary authorized requests; no replay or proxy.
    }
    @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){
-    if(!HostedRoute.providerPage(url)){v.stopLoading();pageFailed=true;status.setText(t("Navigation blocked","ניווט נחסם"));return;}
+    PlaybackDiagnostics.add("hosted page start");if(!HostedRoute.providerPage(url)){PlaybackDiagnostics.add("hosted navigation blocked");v.stopLoading();pageFailed=true;status.setText(t("Navigation blocked","ניווט נחסם"));return;}
     status.setText(t("Hosted • Connecting…","נגן מקורי • מתחבר…"));
    }
    @Override public void onPageFinished(WebView v,String url){
-    if(HostedRoute.providerPage(url)&&!pageFailed){status.setText(t("Hosted live","שידור חי מקורי"));sampleMedia();}
+    if(HostedRoute.providerPage(url)&&!pageFailed){PlaybackDiagnostics.add("hosted page finished");status.setText(t("Hosted live","שידור חי מקורי"));sampleMedia();}
    }
    @Override public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError err){
-    if(req.isForMainFrame()){pageFailed=true;status.setText(t("Connection error • Retry","שגיאת חיבור • נסה שוב"));}
+    if(req.isForMainFrame()){PlaybackDiagnostics.add("hosted connection error code="+err.getErrorCode());pageFailed=true;status.setText(t("Connection error • Retry","שגיאת חיבור • נסה שוב"));}
    }
    @Override public void onReceivedError(WebView v,int code,String desc,String url){
-    if(Build.VERSION.SDK_INT<23){pageFailed=true;status.setText(t("Connection error • Retry","שגיאת חיבור • נסה שוב"));}
+    if(Build.VERSION.SDK_INT<23){PlaybackDiagnostics.add("hosted connection error code="+code);pageFailed=true;status.setText(t("Connection error • Retry","שגיאת חיבור • נסה שוב"));}
    }
    @Override public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse response){
-    if(req.isForMainFrame()){pageFailed=true;status.setText(t("HTTP ","HTTP ")+response.getStatusCode());}
+    if(req.isForMainFrame()){PlaybackDiagnostics.add("hosted HTTP status="+response.getStatusCode());pageFailed=true;status.setText(t("HTTP ","HTTP ")+response.getStatusCode());}
    }
    @Override public void onReceivedSslError(WebView v,SslErrorHandler handler,SslError error){
-    handler.cancel();pageFailed=true;status.setText(t("TLS error","שגיאת TLS"));
+    PlaybackDiagnostics.add("hosted TLS error");handler.cancel();pageFailed=true;status.setText(t("TLS error","שגיאת TLS"));
    }
    @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
-    pageFailed=true;status.setText(t("Renderer stopped • Back","הנגן נעצר • חזור"));closeWeb();return true;
+    PlaybackDiagnostics.add("hosted renderer stopped");pageFailed=true;status.setText(t("Renderer stopped • Back","הנגן נעצר • חזור"));closeWeb();return true;
    }
   });
   web.setWebChromeClient(new WebChromeClient(){
@@ -101,7 +101,7 @@ public final class HostedPlayerActivity extends Activity {
   });
   web.requestFocus();
  }
- private void open(boolean retry){if(web==null)return;pageFailed=false;web.loadUrl(page);}
+ private void open(boolean retry){if(web==null)return;PlaybackDiagnostics.add("hosted open retry="+retry);pageFailed=false;web.loadUrl(page);}
  private boolean canScript(){return web!=null&&!closed&&HostedRoute.providerPage(web.getUrl())&&!pageFailed;}
  private void sampleMedia(){
   if(!canScript())return;
@@ -111,10 +111,11 @@ public final class HostedPlayerActivity extends Activity {
   if(closed||result==null||result.length()>512)return;
   try{Object decoded=new JSONTokener(result).nextValue();if(!(decoded instanceof String))return;JSONObject data=new JSONObject((String)decoded);
    int ready=data.optInt("ready"),error=data.optInt("error");boolean paused=data.optBoolean("paused",true),present=data.optBoolean("present");
+   String diagnostic="hosted media present="+present+" ready="+Math.max(0,Math.min(4,ready))+" error="+Math.max(0,Math.min(4,error))+" paused="+paused;if(!diagnostic.equals(lastDiagnosticSample)){lastDiagnosticSample=diagnostic;PlaybackDiagnostics.add(diagnostic);}
    if(present&&!pageFailed)status.setText(error!=0?t("Hosted • Media error","נגן מקורי • שגיאה"):paused?t("Hosted • Paused","נגן מקורי • מושהה"):ready<3?t("Hosted • Buffering","נגן מקורי • טוען"):t("Hosted • Playing","נגן מקורי • מנגן"));
   }catch(Exception ignored){}
  }
- private void toggle(){
+ private void toggle(){PlaybackDiagnostics.add("hosted command=toggle");
   if(pageFailed){open(true);return;}if(!canScript()){status.setText(t("Player not ready","הנגן אינו מוכן"));return;}
   web.evaluateJavascript("(function(){var m=document.querySelector('video,audio');if(!m)return 'missing';if(m.paused){try{var p=m.play();if(p&&p.catch)p.catch(function(){});return 'play'}catch(e){return 'missing'}}m.pause();return 'pause'})()",r->{
    if(closed)return;String result=unquote(r);
@@ -124,7 +125,7 @@ public final class HostedPlayerActivity extends Activity {
  private void pauseMedia(){if(canScript())web.evaluateJavascript("(function(){document.querySelectorAll('video,audio').forEach(function(m){m.pause()})})()",null);}
  private void seek(int delta){seekAction(Integer.toString(delta),false);}
  private void digit(int digit){seekAction(Integer.toString(digit),true);}
- private void seekAction(String fixedNumber,boolean fraction){
+ private void seekAction(String fixedNumber,boolean fraction){PlaybackDiagnostics.add("hosted command=seek");
   if(!canScript())return;String script="(function(){var m=document.querySelector('video,audio');if(!m)return 'missing';try{var s=m.seekable;if(!s||!s.length)return 'unavailable';var a=s.start(s.length-1),b=s.end(s.length-1);if(!isFinite(a)||!isFinite(b)||b-a<1)return 'unavailable';var p="+(fraction?"a+(b-a)*"+fixedNumber+"/10":"m.currentTime+("+fixedNumber+")")+";m.currentTime=Math.max(a,Math.min(b-.1,p));return 'seek'}catch(e){return 'unavailable'}})()";
   web.evaluateJavascript(script,r->{if(closed)return;String value=unquote(r);if(value.equals("missing")){sendPageKey(fraction?KeyEvent.KEYCODE_0+Integer.parseInt(fixedNumber):Integer.parseInt(fixedNumber)<0?KeyEvent.KEYCODE_DPAD_LEFT:KeyEvent.KEYCODE_DPAD_RIGHT);}else if(!value.equals("seek")){status.setText(t("Seeking unavailable","דילוג אינו זמין"));}sampleMedia();});
  }
@@ -162,11 +163,11 @@ public final class HostedPlayerActivity extends Activity {
   names.add(t("Stop and return","עצור וחזור"));actions.add(this::finish);
   AlertDialog d=new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Hosted player options","אפשרויות נגן מקורי")).setItems(names.toArray(new String[0]),(dlg,which)->actions.get(which).run()).setNegativeButton(t("Back","חזור"),null).create();d.show();look.dialog(d);
  }
- @Override protected void onResume(){super.onResume();visible=true;if(web!=null)web.onResume();main.removeCallbacks(sample);main.post(sample);}
- @Override protected void onPause(){visible=false;cancelPress();main.removeCallbacks(sample);pauseMedia();if(web!=null)web.onPause();super.onPause();}
+ @Override protected void onResume(){super.onResume();PlaybackDiagnostics.add("hosted resumed");visible=true;if(web!=null)web.onResume();main.removeCallbacks(sample);main.post(sample);}
+ @Override protected void onPause(){PlaybackDiagnostics.add("hosted paused");PlaybackDiagnostics.checkpoint();visible=false;cancelPress();main.removeCallbacks(sample);pauseMedia();if(web!=null)web.onPause();super.onPause();}
  @Override protected void onSaveInstanceState(Bundle out){out.putBoolean("full",full);super.onSaveInstanceState(out);}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);cancelPress();epoch++;layout();}
  @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused)cancelPress();else if(root!=null)layout();}
  private void closeWeb(){if(web==null)return;WebView v=web;web=null;if(custom!=null)hideCustom();frame.removeView(v);v.stopLoading();v.destroy();}
- @Override protected void onDestroy(){closed=true;main.removeCallbacksAndMessages(null);closeWeb();super.onDestroy();}
+ @Override protected void onDestroy(){PlaybackDiagnostics.add("hosted destroyed");closed=true;main.removeCallbacksAndMessages(null);closeWeb();super.onDestroy();}
 }
