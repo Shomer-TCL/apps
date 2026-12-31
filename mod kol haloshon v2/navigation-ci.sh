@@ -39,7 +39,18 @@ fetch256() {
  local url="$1" f="$2" checksum="$3" saved="$public_cache/$2"
  if ! printf '%s  %s\n' "$checksum" "$saved" | sha256sum -c --status; then
    rm -f "$saved" "$saved.partial"
-   curl -fsSL --retry 2 --max-time 480 "$url" -o "$saved.partial"
+   if ! curl -fsSL --retry 2 --max-time 480 "$url" -o "$saved.partial"; then
+     # Maven Central repository aliases, followed by its Google-hosted mirror.
+     # Only the exact SHA-256-pinned ECJ artifact may use these alternatives.
+     if [[ "$url" == https://repo.maven.apache.org/maven2/* && "$f" == ecj.jar ]]; then
+       path="${url#https://repo.maven.apache.org/maven2/}"
+       if ! curl -fsSL --retry 1 --max-time 120 "https://repo1.maven.org/maven2/$path" -o "$saved.partial"; then
+         curl -fsSL --retry 1 --max-time 120 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$saved.partial"
+       fi
+     else
+       return 1
+     fi
+   fi
    printf '%s  %s\n' "$checksum" "$saved.partial" | sha256sum -c
    mv "$saved.partial" "$saved"
  fi
