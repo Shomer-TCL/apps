@@ -25,9 +25,13 @@ def setversion(raw):
         s=pool[off+2:off+2+ln*2].decode('utf-16le');strings.append(s);s='0.0.1' if s=='2.14' else s
         b=s.encode('utf-16le');offsets.append(len(buf));buf+=struct.pack('<H',len(b)//2)+b+b'\0\0'
     assert strings.count('2.14')==1
+    # A distinct launcher/Store label without altering bundled resources.
+    label_index=count
+    label='Kol Haloshon v2'
+    b=label.encode('utf-16le');offsets.append(len(buf));buf+=struct.pack('<H',len(b)//2)+b+b'\0\0';count+=1
     buf+=b'\0'*(-len(buf)%4);start=28+4*count
     new=struct.pack('<HHI5I',1,28,start+len(buf),count,0,0,start,0)+struct.pack('<'+'I'*count,*offsets)+buf
-    rest=bytearray(raw[8+n:]);i=0;changed=0
+    rest=bytearray(raw[8+n:]);i=0;changed=0;labeled=0
     while i<len(rest):
         typ,h,n=struct.unpack_from('<HHI',rest,i);assert n>=h>=8
         if typ==0x102:
@@ -39,17 +43,27 @@ def setversion(raw):
                     if strings[name]=='versionCode':
                         assert struct.unpack_from('<I',rest,a+16)[0]==20140
                         struct.pack_into('<I',rest,a+16,1);changed+=1
+            if strings[name]=='application':
+                ast,sz,num=struct.unpack_from('<HHH',rest,i+24);assert ast==sz==20
+                for j in range(num):
+                    a=i+36+20*j;attr=struct.unpack_from('<I',rest,a+4)[0]
+                    if strings[attr]=='label':
+                        struct.pack_into('<I',rest,a+8,label_index);rest[a+15]=3;struct.pack_into('<I',rest,a+16,label_index);labeled+=1
         i+=n
-    assert changed==1 and i==len(rest)
+    assert changed==labeled==1 and i==len(rest)
     return struct.pack('<HHI',3,8,8+len(new)+len(rest))+new+rest
 def patch(root):
     app=root/'smali/com/khl/www2'
     f=app/'MyApp.smali';s=f.read_text()
     s=once(s,r'(invoke-super \{p0\}, Landroid/app/Application;->onCreate\(\)V)',lambda m:m[1]+'\n\n    invoke-static {p0}, '+SHELL+'->init(Landroid/app/Application;)V');f.write_text(s)
-    for name in ('MainActivity','LocalFilesBrowser','LocalFilesBrowserShiurim','MediaPlayer','PrefsActivity','PdfViewerActivity'):
-        f=app/(name+'.smali');s=f.read_text();assert 'dispatchKeyEvent(Landroid/view/KeyEvent;)Z' not in s
-        s+='\n.method public dispatchKeyEvent(Landroid/view/KeyEvent;)Z\n    .locals 1\n    invoke-static {p0, p1}, '+SHELL+'->handle(Landroid/app/Activity;Landroid/view/KeyEvent;)Z\n    move-result v0\n    if-eqz v0, :shomer original\n    return v0\n    :shomer original\n    invoke-super {p0, p1}, Lf/o;->dispatchKeyEvent(Landroid/view/KeyEvent;)Z\n    move-result v0\n    return v0\n.end method\n'
-        s=s.replace(':shomer original',':shomer_original');f.write_text(s)
+    # Original AppCompat base dispatchKeyEvent is final. Patch its entry
+    # rather than illegal subclass overrides; Shell.handle returns false for
+    # all unowned activities/keys, then exact original dispatch continues.
+    f=root/'smali/f/o.smali';s=f.read_text()
+    s=after_locals(s,'dispatchKeyEvent(Landroid/view/KeyEvent;)Z',
+        '    invoke-static {p0, p1}, '+SHELL+'->handle(Landroid/app/Activity;Landroid/view/KeyEvent;)Z\n'
+        '    move-result v0\n    if-eqz v0, :shomer_original\n    return v0\n    :shomer_original')
+    f.write_text(s)
     f=app/'MainActivity.smali';s=f.read_text()
     # Original compatibility branch launches a general custom tab under WebView
     # 100. Diagnostic trial uses actual installed WebView and original provider
