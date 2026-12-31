@@ -172,7 +172,7 @@ launch() {
  local current
  current=$("$ADB" shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -4)
  if [[ "$class" == MainActivity ]] && grep -Fq 'org.chromium.webview_shell' <<<"$current"; then
-   "$ADB" shell dumpsys webviewupdate | grep -E 'Current WebView package.*\([1-9][0-9]?\.' | tee -a "$proof/baseline.txt"
+   "$ADB" shell dumpsys webviewupdate | grep -E 'Current WebView package.*[ ,(][1-9][0-9]?\.' | tee -a "$proof/baseline.txt"
    echo "PASS: $pkg original old-WebView external fallback (offline)" >> "$proof/baseline.txt"
  else
    grep -Eq "$pkg/(com.khl.www2.)?$class|$pkg/\.$class" <<<"$current"
