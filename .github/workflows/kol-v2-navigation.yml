@@ -36,8 +36,8 @@ jobs:
         env:
           MODERN_WEBVIEW: ${{ inputs.modern_webview && '1' || '0' }}
         run: bash 'mod kol haloshon v2/navigation-ci.sh'
-      - name: Retain exact tested unsigned APK and synthetic screenshots
-        if: ${{ success() }}
+      - name: Retain QA candidate and synthetic proof, including failure evidence
+        if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: kol-v2-navigation-proof-${{ github.sha }}-${{ github.run_attempt }}
@@ -45,8 +45,10 @@ jobs:
             ${{ runner.temp }}/kol-v2-proof/baseline.txt
             ${{ runner.temp }}/kol-v2-proof/prior.txt
             ${{ runner.temp }}/kol-v2-proof/diagnostic.txt
+            ${{ runner.temp }}/kol-v2-proof/candidate.sha256
+            ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.3-unsigned-candidate.apk
             ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.3-unsigned-tested.apk
             ${{ runner.temp }}/kol-v2-proof/qa-*.png
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
           compression-level: 0

@@ -5,6 +5,8 @@ src="$(cd -- "$(dirname -- "$0")" && pwd)"
 test -n "$RUNNER_TEMP"
 base="$(mktemp -d "$RUNNER_TEMP/shomer-kol-XXXXXX")"
 chmod 700 "$base"
+proof="$RUNNER_TEMP/kol-v2-proof"; mkdir -p "$proof"
+echo "source_commit=$(git rev-parse HEAD)" > "$proof/baseline.txt"
 emulator_pid=
 cleanup() {
  status=$?
@@ -16,6 +18,10 @@ cleanup() {
    if [[ -n "$emulator_pid" && -x "$base/sdk/platform-tools/adb" ]]; then
      echo 'Failure diagnostic: AndroidRuntime error log (isolated synthetic guest)' >&2
      timeout 15s "$base/sdk/platform-tools/adb" -s emulator-5560 logcat -b crash -d -s AndroidRuntime:E 2>/dev/null | tail -n 100 >&2 || true
+     # Only screenshots explicitly written by the isolated synthetic fixture.
+     for pic in failure home-light home-dark native-options-selection native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
+       timeout 8s "$base/sdk/platform-tools/adb" -s emulator-5560 pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png" >/dev/null 2>&1 || true
+     done
    fi
  fi
  if [[ -n "$emulator_pid" ]]; then kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" 2>/dev/null || true; fi
@@ -50,7 +56,9 @@ printf '%s  %s\n' f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d8
 unzip -q platform.zip -d "$base/sdk"
 platform="$base/sdk/android-11/android.jar"
 curl -fsSL --retry 2 --max-time 120 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$base/work/ecj.jar"
-python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk"
+python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
+cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.3-unsigned-candidate.apk"
+(cd "$proof"; sha256sum kolh2-0.0.3-unsigned-candidate.apk > candidate.sha256)
 mkdir "$base/work/qa-classes" "$base/work/qa-dex"
 javac -source 8 -target 8 -cp "$platform" -d "$base/work/qa-classes" "$src/qa/Journey.java"
 jar cf "$base/work/qa.jar" -C "$base/work/qa-classes" .
@@ -166,8 +174,6 @@ for f in prior diagnostic qa-unsigned; do
  "$bt/apksigner" verify "$base/$f-test.apk"
 done
 "$ADB" shell wm density 120
-proof="$RUNNER_TEMP/kol-v2-proof"; mkdir -p "$proof"
-echo "source_commit=$(git rev-parse HEAD)" > "$proof/baseline.txt"
 if [[ "${MODERN_WEBVIEW:-1}" == 1 ]]; then
   cd "$base/work"
   GIT_LFS_SKIP_SMUDGE=1 git clone --no-tags --filter=blob:none https://github.com/Shomer-TCL/shomer-webview webview-patches
@@ -245,8 +251,9 @@ grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/diagnostic.txt"
 grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
 fence
 sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
-cp "$base/work/diagnostic.apk" "$proof/kolh2-0.0.3-unsigned-tested.apk"
-for pic in home-light home-dark native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
+mv "$proof/kolh2-0.0.3-unsigned-candidate.apk" "$proof/kolh2-0.0.3-unsigned-tested.apk"
+(cd "$proof"; sha256sum kolh2-0.0.3-unsigned-tested.apk > candidate.sha256)
+for pic in home-light home-dark native-options-selection native-page-controls drawer-scroll settings-dark player-dark pdf-dark; do
  "$ADB" pull "/data/data/com.shomer.kolh2/files/qa-$pic.png" "$proof/qa-$pic.png"
 done
 sha256sum "$base/work/prior.apk" >> "$proof/baseline.txt"

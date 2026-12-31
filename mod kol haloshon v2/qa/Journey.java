@@ -49,14 +49,33 @@ public final class Journey extends Instrumentation{
             check(b.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"screenshot written "+name);
         }finally{b.recycle();}
     }
-    void option(int index){
-        key(KeyEvent.KEYCODE_SOFT_LEFT);
-        for(int i=0;i<index;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
-        key(KeyEvent.KEYCODE_DPAD_CENTER);
+    boolean selectedRow(android.view.accessibility.AccessibilityNodeInfo n,String label){
+        if(n==null)return false;
+        try{
+            CharSequence text=n.getText();
+            if(text!=null&&label.contentEquals(text)&&n.isSelected())return true;
+            for(int i=0;i<n.getChildCount();i++)if(selectedRow(n.getChild(i),label))return true;
+            return false;
+        }finally{n.recycle();}
     }
-    void chooseTheme(int option,int selection){
-        option(option);for(int i=0;i<selection;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
-        key(KeyEvent.KEYCODE_DPAD_CENTER);
+    void waitSelection(String label)throws Exception{
+        long end=SystemClock.uptimeMillis()+3500;
+        do{
+            if(selectedRow(getUiAutomation().getRootInActiveWindow(),label)){check(true,"physical visible selection "+label);return;}
+            waitFor(100);
+        }while(SystemClock.uptimeMillis()<end);
+        throw new AssertionError("visible native menu selection not found: "+label);
+    }
+    void option(int index)throws Exception{
+        String[] rows={"Page controls","Search field","Downloads","Settings","Online playback keys","Theme","Export diagnostics"};
+        key(KeyEvent.KEYCODE_SOFT_LEFT);waitSelection(rows[0]);
+        for(int i=0;i<index;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+        waitSelection(rows[index]);key(KeyEvent.KEYCODE_DPAD_CENTER);
+    }
+    void chooseTheme(int option,int selection)throws Exception{
+        option(option);String[] rows={"Follow system","Light","Dark"};waitSelection(rows[0]);
+        for(int i=0;i<selection;i++)key(KeyEvent.KEYCODE_DPAD_DOWN);
+        waitSelection(rows[selection]);key(KeyEvent.KEYCODE_DPAD_CENTER);
     }
     void load(WebView w,String html){
         runOnMainSync(()->w.loadDataWithBaseURL("https://www.kolhalashon.com/he/regularSite/home/app",html,"text/html","UTF-8",null));waitFor(1500);
@@ -70,18 +89,22 @@ public final class Journey extends Instrumentation{
             Activity home=open("MainActivity",null);
             check(has(home,"Options")&&has(home,"Back"),"in-app main and visible native softkeys");
             if(prior){
-                // Exercise the actual released 0.0.2 UI, not a preseeded
-                // preference file. The exact same disposable test certificate
-                // will be used for the ordinary replacement install.
-                chooseTheme(2,2);
-                check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"prior 0.0.2 theme set using actual keys");
+                // Seed synthetic prior app data through its actual preference
+                // API, rather than depend on the known-broken 0.0.2 menu on
+                // modern WebView. The new version's actual physical menu is
+                // separately exercised through selected row + action checks.
+                check(getTargetContext().getSharedPreferences("ShomerV2",0).edit().putInt("theme",2).commit(),"synthetic prior 0.0.2 preference committed");
+                check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"synthetic prior 0.0.2 preference read back");
                 try(FileOutputStream marker=new FileOutputStream(new File(getTargetContext().getFilesDir(),"qa-upgrade-marker"))){marker.write("retained".getBytes("UTF-8"));}
                 finish(home);result.putString("stream","PASS prior release "+checks+" checks\n");finish(Activity.RESULT_OK,result);return;
             }
-            check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"prior actual theme retained through ordinary in-place upgrade");
+            check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==2,"prior synthetic theme value retained through ordinary in-place upgrade");
             check(new File(getTargetContext().getFilesDir(),"qa-upgrade-marker").isFile(),"prior app data retained through ordinary in-place upgrade");
             WebView w=home.findViewById(0x7f0a025f);check(w!=null,"dedicated WebView retained on Android 11");
             chooseTheme(5,1);check(getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==1,"Light theme chosen through scrollable native options");
+            key(KeyEvent.KEYCODE_SOFT_LEFT);waitSelection("Page controls");key(KeyEvent.KEYCODE_DPAD_DOWN);waitSelection("Search field");
+            key(KeyEvent.KEYCODE_DPAD_UP);waitSelection("Page controls");screenshot("native-options-selection");
+            key(KeyEvent.KEYCODE_SOFT_RIGHT);check(has(home,"Options")&&getTargetContext().getSharedPreferences("ShomerV2",0).getInt("theme",0)==1,"physical Back leaves menu without changing theme");
             android.app.Instrumentation.ActivityMonitor settingsMonitor=addMonitor("com.khl.www2.PrefsActivity",null,false);
             option(3);Activity openedSettings=waitForMonitorWithTimeout(settingsMonitor,5000);
             check(openedSettings!=null,"native Settings shortcut invokes verified original toolbar action");finish(openedSettings);waitFor(800);
@@ -109,7 +132,7 @@ public final class Journey extends Instrumentation{
             check("true".equals(val("document.querySelector('#q').value!=='PRIVATE_NAV_INPUT'",w)),"Done preserves typed search");
             key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
             check("2".equals(val("window.hit||0",w)),"external anchor cannot be activated");
-            option(0);screenshot("native-page-controls");key(KeyEvent.KEYCODE_DPAD_CENTER);
+            option(0);waitSelection("First control");screenshot("native-page-controls");key(KeyEvent.KEYCODE_DPAD_CENTER);
             check("1".equals(val("window.hit||0",w)),"native Page controls chooses actual visible original item");
             option(1);check("true".equals(val("document.activeElement.id==='q'",w)),"Search field action opens unique semantic field");key(KeyEvent.KEYCODE_SOFT_RIGHT);
             load(w,"<html><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0}button{display:block;width:198px;height:32px;margin:2px}#drawer{position:fixed;top:0;left:0;bottom:0;width:92%;background:white;z-index:100}#pane{height:105px;overflow-y:auto}</style>"+
@@ -153,6 +176,6 @@ public final class Journey extends Instrumentation{
             key(KeyEvent.KEYCODE_DPAD_CENTER);check(pages.get().getSelectedItemPosition()==1,"physical OK turns PDF page");finish(pdf);
             result.putString("stream","PASS "+checks+" Android offline diagnostic checks\n");
             finish(Activity.RESULT_OK,result);
-        }catch(Throwable t){result.putString("stream","FAIL "+checks+" checks: "+t.getClass().getSimpleName()+": "+t.getMessage()+"\n");finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable t){try{screenshot("failure");}catch(Throwable ignored){}result.putString("stream","FAIL "+checks+" checks: "+t.getClass().getSimpleName()+": "+t.getMessage()+"\n");finish(Activity.RESULT_CANCELED,result);}
     }
 }

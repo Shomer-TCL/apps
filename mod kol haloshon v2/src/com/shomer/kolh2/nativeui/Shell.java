@@ -323,13 +323,39 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);l.setBackgroundColor(p.page);l.setPadding(dp(a,4),0,dp(a,4),dp(a,4));
             TextView heading=label(a,titleText,p.text,15);heading.setTypeface(null,android.graphics.Typeface.BOLD);l.addView(heading,new LinearLayout.LayoutParams(-1,dp(a,32)));
             ListView lv=new ListView(a);lv.setDividerHeight(dp(a,4));lv.setSelector(shape(a,0x00000000,p.accent));lv.setDrawSelectorOnTop(true);
-            lv.setAdapter(new BaseAdapter(){public int getCount(){return names.size();}public Object getItem(int i){return names.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,ViewGroup parent){TextView row=label(a,names.get(i),p.text,15);row.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);row.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);row.setPadding(dp(a,8),0,dp(a,8),0);row.setBackground(shape(a,p.card,0));row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(a,44)));return row;}});
+            final int[] chosen={0},confirm={-1};
+            BaseAdapter adapter=new BaseAdapter(){public int getCount(){return names.size();}public Object getItem(int i){return names.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,ViewGroup parent){
+                TextView row=label(a,names.get(i),p.text,15);row.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);row.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);row.setPadding(dp(a,8),0,dp(a,8),0);
+                // Physical selection remains visible even when Android's
+                // touch-mode ListView has no framework focus selection.
+                boolean selected=i==chosen[0];row.setSelected(selected);row.setBackground(shape(a,selected?p.ring:p.card,selected?p.accent:0));
+                row.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo node){super.onInitializeAccessibilityNodeInfo(host,node);node.setSelected(i==chosen[0]);}});
+                row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(a,44)));return row;}};
+            lv.setAdapter(adapter);
             l.addView(lv,new LinearLayout.LayoutParams(-1,Math.min(dp(a,44*names.size()+4*(names.size()-1)),dp(a,192))));
             TextView hints=label(a,"             OK             Back",p.accent,13);hints.setGravity(Gravity.CENTER);hints.setFocusable(false);l.addView(hints,new LinearLayout.LayoutParams(-1,dp(a,32)));
             d.setContentView(l);
             lv.setOnItemClickListener((parent,v,i,id)->{d.dismiss();actions.get(i).run();});d.setOnDismissListener(x->{if(dialog==d)dialog=null;});
             d.show();Window w=d.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(-1,-2);w.setGravity(Gravity.BOTTOM);}
-            lv.setSelection(0);lv.requestFocus();d.setOnKeyListener((x,k,e)->{if(softRight(k)&&e.getAction()==KeyEvent.ACTION_UP){d.dismiss();return true;}return softRight(k);});
+            lv.requestFocusFromTouch();lv.setSelection(0);lv.requestFocus();
+            d.setOnKeyListener((x,k,e)->{
+                if(softRight(k)){if(e.getAction()==KeyEvent.ACTION_UP)d.dismiss();return true;}
+                if(k==KeyEvent.KEYCODE_DPAD_UP||k==KeyEvent.KEYCODE_DPAD_DOWN){
+                    if(e.getAction()==KeyEvent.ACTION_DOWN){
+                        int next=Math.max(0,Math.min(names.size()-1,chosen[0]+(k==KeyEvent.KEYCODE_DPAD_UP?-1:1)));
+                        if(next!=chosen[0]){
+                            chosen[0]=next;adapter.notifyDataSetChanged();lv.setSelection(next);
+                        }
+                    }return true;
+                }
+                if(ok(k)){
+                    if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)confirm[0]=k;
+                    else if(e.getAction()==KeyEvent.ACTION_UP){boolean valid=confirm[0]==k&&!e.isCanceled();confirm[0]=-1;
+                        if(valid&&!names.isEmpty()){int i=chosen[0];d.dismiss();actions.get(i).run();}}
+                    return true;
+                }
+                return false; // Android Back, original touch actions, other keys.
+            });
         }
     }
     static final class Rows extends BaseAdapter{
