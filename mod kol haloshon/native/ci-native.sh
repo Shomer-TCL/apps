@@ -60,7 +60,39 @@ javac -source 8 -target 8 -cp "$base/work/kxml2.jar" -d "$base/work/host" "$src/
 java -cp "$base/work/kxml2.jar:$base/work/host" com.shomer.kolh.nativeui.ProviderTest | tee "$base/work/host-proof.txt"
 grep -F 'PASS 108 synthetic provider contract checks' "$base/work/host-proof.txt"
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
-bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
+build_source_commit="$GITHUB_SHA"
+if [[ -n "${KOL_RETAINED_ARTIFACT:-}" ]]; then
+  # Exact retained red-run candidate: only fixture/CI files may differ.
+  [[ "${KOL_RETAINED_ARTIFACT}" =~ ^[0-9]+$ && "${KOL_RETAINED_SOURCE:-}" =~ ^[a-f0-9]{40}$ && "${KOL_RETAINED_ARCHIVE_SHA:-}" =~ ^[a-f0-9]{64}$ ]]
+  test -n "${KOL_ACTION_TOKEN:-}"
+  git -C "$src" cat-file -e "${KOL_RETAINED_SOURCE}^{commit}"
+  while IFS= read -r changed; do
+    case "$changed" in
+      ".github/workflows/kol-halashon.yml"|"mod kol haloshon/native/ci-native.sh"|"mod kol haloshon/native/qa/Journey.java") ;;
+      *) echo "Cannot reuse retained APK: app source differs"; exit 1 ;;
+    esac
+  done < <(git -C "$src" diff --name-only "${KOL_RETAINED_SOURCE}" "$GITHUB_SHA")
+  curl -fsSL --retry 2 --max-time 120 -H "Authorization: Bearer ${KOL_ACTION_TOKEN}" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Shomer-TCL/apps/actions/artifacts/${KOL_RETAINED_ARTIFACT}/zip" -o "$base/work/retained.zip"
+  unset KOL_ACTION_TOKEN
+  printf '%s  %s\n' "$KOL_RETAINED_ARCHIVE_SHA" "$base/work/retained.zip" | sha256sum -c
+  mkdir -p "$base/work/build"
+  python3 - "$base/work/retained.zip" "$base/work/build/native-unsigned.apk" <<'PYRETAIN'
+import sys, pathlib, json, zipfile, hashlib, os
+z=zipfile.ZipFile(sys.argv[1]); assert sorted(z.namelist())==['BUILD-ONLY.json','NOT-RELEASE-unsigned.apk']
+receipt=json.loads(z.read('BUILD-ONLY.json')); data=z.read('NOT-RELEASE-unsigned.apk')
+assert receipt['source_commit']==os.environ['KOL_RETAINED_SOURCE']
+assert receipt['package']=='com.shomer.kolh.test' and receipt['version']=='0.1.6' and receipt['version_code']==7
+assert receipt['host_build_verified'] is True and receipt['native_verification'] is False and receipt['release_ready'] is False
+assert len(data)==receipt['size'] and hashlib.sha256(data).hexdigest()==receipt['candidate_sha256']
+pathlib.Path(sys.argv[2]).write_bytes(data)
+print('Retested immutable unsigned APK SHA256:',receipt['candidate_sha256'])
+PYRETAIN
+  build_source_commit="$KOL_RETAINED_SOURCE"
+else
+  bash "$src/build-native.sh" "$base/work/original.apk" "$platform" "$bt" "$base/work/build" "$base/work/apktool.jar"
+fi
+export KOL_BUILD_SOURCE_COMMIT="$build_source_commit"
+unset KOL_ACTION_TOKEN
 # Keep only the exact unsigned candidate and unmistakable unverified build receipt.
 # A red run's artifact cannot be substituted for the existing green-only proof.
 mkdir -p "$RUNNER_TEMP/kol-native-build-only"
@@ -68,7 +100,7 @@ cp "$base/work/build/native-unsigned.apk" "$RUNNER_TEMP/kol-native-build-only/NO
 python3 - "$RUNNER_TEMP/kol-native-build-only" <<'PYBUILD'
 import sys, pathlib, hashlib, json, os
 out=pathlib.Path(sys.argv[1]); apk=out/'NOT-RELEASE-unsigned.apk'
-proof={'source_commit':os.environ['GITHUB_SHA'],'package':'com.shomer.kolh.test','version':'0.1.6','version_code':7,'size':apk.stat().st_size,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'host_build_verified':True,'native_verification':False,'release_ready':False,'status':'BUILD_ONLY_NATIVE_UNVERIFIED_DO_NOT_SIGN_OR_PUBLISH'}
+proof={'source_commit':os.environ['KOL_BUILD_SOURCE_COMMIT'],'fixture_commit':os.environ['GITHUB_SHA'],'package':'com.shomer.kolh.test','version':'0.1.6','version_code':7,'size':apk.stat().st_size,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'host_build_verified':True,'native_verification':False,'release_ready':False,'status':'BUILD_ONLY_NATIVE_UNVERIFIED_DO_NOT_SIGN_OR_PUBLISH'}
 (out/'BUILD-ONLY.json').write_text(json.dumps(proof,indent=2)+'\n')
 PYBUILD
 
@@ -286,7 +318,7 @@ from pathlib import Path
 base=Path(sys.argv[1]);out=Path(sys.argv[2])
 apk=out/'shomer-kol-native-0.1.6-test-unsigned.apk'
 counts={stage:int(re.search(r'PASS (\d+) native synthetic checks',(base/f'{stage}-result.txt').read_text()).group(1)) for stage in ('seed','journey','resume')}
-proof={'source_commit':os.environ['GITHUB_SHA'],'version':'0.1.6','package':'com.shomer.kolh.test','debug_side_by_side_verified':True,'stable_isolation_verified':True,'version_code':7,'legacy_dex_resource_identity_only':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':108,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
+proof={'source_commit':os.environ['GITHUB_SHA'],'build_source_commit':os.environ['KOL_BUILD_SOURCE_COMMIT'],'version':'0.1.6','package':'com.shomer.kolh.test','debug_side_by_side_verified':True,'stable_isolation_verified':True,'version_code':7,'legacy_dex_resource_identity_only':True,'candidate_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size,'offline_egress_denied':True,'host_provider_checks':108,'native_counts':counts,'catalog_preserved':True,'real_provider_playback_verified':False,'release_ready':False,'scope':'synthetic data, locally generated silence and plain-color video only; all provider-server media/legacy WebView behavior unverified'}
 (out/'proof.json').write_text(json.dumps(proof,indent=2)+'\n')
 print(json.dumps(proof,indent=2))
 PY3
