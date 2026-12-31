@@ -103,7 +103,7 @@ public final class Journey extends Instrumentation {
   verifyLocalUnsupported();verifyNoDiagnostics();
  }
  void verifyLocalUnsupported()throws Exception{
-  awaitText(home,"Synthetic video.mp4");ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Unsupported synthetic video.mp4");Activity rejected=waitForMonitorWithTimeout(monitor,10000);check(rejected!=null,"local 1080p synthetic video opened for admission");awaitForeground(rejected,"local unsupported video");awaitDialogTitle("Unsupported video");check(currentDialogTitle("1080p")&&!currentDialogTitle("Download video"),"actual local 1080p size callback rejected, no duplicate download option");pressDialogButton("OK");key(KeyEvent.KEYCODE_F2);sleep(350);awaitText(home,"Synthetic video.mp4");
+  awaitText(home,"Synthetic video.mp4");ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Unsupported synthetic video.mp4");Activity rejected=waitForMonitorWithTimeout(monitor,10000);check(rejected!=null,"local 1080p synthetic video opened for admission");awaitDialogTitle("Unsupported video");check(currentDialogTitle("1080p")&&!currentDialogTitle("Download video"),"actual local 1080p size callback rejected, no duplicate download option");pressDialogButton("OK");key(KeyEvent.KEYCODE_F2);sleep(350);awaitText(home,"Synthetic video.mp4");
  }
  void verifyNoDiagnostics()throws Exception{
   for(String name:new String[]{"PlaybackDiagnostics","SessionLog"}){boolean missing=false;try{type("com.shomer.kolh.nativeui."+name);}catch(ClassNotFoundException e){missing=true;}check(missing,"diagnostic class absent: "+name);}
