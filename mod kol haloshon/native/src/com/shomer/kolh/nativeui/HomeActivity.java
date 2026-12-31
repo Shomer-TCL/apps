@@ -237,7 +237,8 @@ public final class HomeActivity extends Activity {
         if(f.Audio){s.rows.add(row("audio",t("Play audio","נגן אודיו"),duration(f.FileLength)+" • "+size(f.FileSize),()->playArchive(f,false)));
             s.rows.add(row("audio-download",t("Download audio","הורד אודיו"),size(f.FileSize),()->download(f,false)));}
         if(f.Video){s.rows.add(row("video",t("Play video","נגן וידאו"),(f.FileLengthVideo>0?duration(f.FileLengthVideo)+" • ":"")+size(f.FileSizeVideo),()->playArchive(f,true)));
-            s.rows.add(row("video-download",t("Download video","הורד וידאו"),size(f.FileSizeVideo),()->download(f,true)));}
+            s.rows.add(row("video-download",t("Download video","הורד וידאו"),size(f.FileSizeVideo),()->download(f,true)));
+            s.rows.add(row("video-alternate",t("Play video (alternate source)","נגן וידאו (מקור חלופי)"),t("Provider resolver / HD route","נתיב שרת / HD"),()->archiveVideoChoices(f)));}
         if(!f.Audio&&!f.Video)s.rows.add(row("unavailable",t("No media available","אין מדיה זמינה"),"",null));
         s.rows.add(row("bookmark",t("Save bookmark","שמור סימניה"),"",()->saveBookmark(f.FileName,new BookmarkItem(null,f))));
         push(s);
@@ -433,7 +434,21 @@ public final class HomeActivity extends Activity {
             main.post(()->{if(!closed){d.dismiss();notice(t("Download completed","ההורדה הושלמה"));}});}
             catch(Exception e){main.post(()->{if(!closed){d.dismiss();notice(cancelled.get()?t("Cancelled","בוטל"):t("Download failed","ההורדה נכשלה"));}});}});
     }
-    private void playArchive(FileData f,boolean video){Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);busy(s,()->provider.archiveUri(f,video,nativeMediaRoute(),false),uri->{Intent p=playerIntent(uri,f.FileName,title,name,video,false,false,"adaptive");p.putExtra("archive",true).putExtra("hd",f.HD);startActivity(p);},mediaIo);}
+    private void playArchive(FileData f,boolean video){
+        if(video){playArchiveVideo(f,Provider.ARCHIVE_STANDARD);return;}
+        Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);
+        busy(s,()->provider.archiveUri(f,false,nativeMediaRoute(),false),uri->{Intent p=playerIntent(uri,f.FileName,title,name,false,false,false,"adaptive");p.putExtra("archive",true).putExtra("hd",f.HD);startActivity(p);},mediaIo);
+    }
+    private void playArchiveVideo(FileData f,String route){
+        if(f.IsLiveFile||f.IsLocalFile||!f.Video)return;
+        Screen s=curr();String title=Provider.first(f.Title,Provider.name(f,he)),name=Provider.name(f,he);
+        busy(s,()->provider.archiveVideoUri(f.FileName,f.HD,route),uri->{Intent p=playerIntent(uri,f.FileName,title,name,true,false,false,"adaptive");p.putExtra("archive",true).putExtra("hd",f.HD).putExtra("archiveRoute",route);startActivity(p);},mediaIo);
+    }
+    private void archiveVideoChoices(FileData f){
+        String[] labels=f.HD?new String[]{t("Provider resolver","נתיב שרת"),t("HD compatibility route","נתיב תואם HD")}:
+            new String[]{t("Provider resolver","נתיב שרת")};
+        new AlertDialog.Builder(this,look.dialogTheme()).setTitle(t("Alternate video source","מקור וידאו חלופי")).setItems(labels,(d,w)->playArchiveVideo(f,w==0?Provider.ARCHIVE_NATIVE:Provider.ARCHIVE_HD)).setNegativeButton(t("Back","חזור"),null).show();
+    }
     private boolean nativeMediaRoute(){return getSharedPreferences("ShomerNative",0).getBoolean("nativeArchiveRoute",true);}
     private int liveQuality(){int mode=getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",LiveHls.LOW);return mode>=0&&mode<=2?mode:LiveHls.LOW;}
     private String qualityLabel(){int q=liveQuality();return q==LiveHls.LOW?t("Low (prefer)","נמוכה (עדיפות)"):q==LiveHls.HIGH?t("High (prefer)","גבוהה (עדיפות)"):t("Automatic","אוטומטית");}
@@ -446,7 +461,10 @@ public final class HomeActivity extends Activity {
         if(!x.replay&&(x.locked()||!LiveHls.supported(x.id))){hostedLive(x,code);return;}
         Screen s=curr();final int quality=liveQuality();
         busy(s,()->{String uri=provider.liveUri(x,code);return x.video&&!x.replay?provider.liveVideoChoice(uri,quality,VideoCapabilities::check):LiveHls.Choice.adaptive(uri);},
-            choice->{if(choice.uri==null&&!x.replay){hostedLive(x,code);return;}launch(choice.uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false,choice.actual);},mediaIo);
+            choice->{if(choice.uri==null&&!x.replay){hostedLive(x,code);return;}
+                Intent p=playerIntent(choice.uri,x.id,x.title,t("Live shiurim","שיעורים חיים"),x.video,!x.replay,false,choice.actual);
+                if(Provider.publicNumericVideoReplay(x))p.putExtra("publicNumericReplay",true).putExtra("archiveRoute",Provider.ARCHIVE_NATIVE);
+                startActivity(p);},mediaIo);
     }
 
     private void playLocal(File f,boolean video){try{if(!LegacyStore.localFile(f))throw new IOException();String n=f.getName(),title=n.lastIndexOf('.')>0?n.substring(0,n.lastIndexOf('.')):n;launch(f.getAbsolutePath(),n,title,f.getParentFile().getName(),video,false,true);}catch(Exception e){notice(t("File not available","הקובץ אינו זמין"));}}

@@ -44,7 +44,7 @@ public final class Journey extends Instrumentation {
   check(adapterTitle(home,"My library"),"native library entry");choose(home,"My library");choose(home,"Recently played");expectText(home,"No listening history yet");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   check(adapterTitle(home,"Browse archive"),"archive entry retained");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
   key(KeyEvent.KEYCODE_F1);choose(home,"Theme");choose(home,"Shomer Dark");check(pageColor(home)==0xff0b0e13,"dark Shomer palette");choose(home,"Theme");choose(home,"Shomer Light");check(pageColor(home)==0xffe2ecf7,"light Shomer palette");key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
+  choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video")&&adapterTitle(home,"Play video (alternate source)"),"all media actions and alternate video source available");verifyArchiveVideoRoute();choose(home,"Save bookmark");sleep(700);
   key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);check(adapterTitle(home,"Browse archive"),"archive entry retained");
   choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Search");check(adapterTitle(home,"Quick search")&&adapterTitle(home,"Recent searches"),"quick search and recent queries available");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");awaitText(home,"Synthetic audio-only folder");
@@ -103,6 +103,23 @@ public final class Journey extends Instrumentation {
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
  }
+ void verifyArchiveVideoRoute()throws Exception{
+  // Synthetic archive fixture has NO HD metadata; all outbound guest traffic is fenced.
+  ActivityMonitor primary=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Play video");Activity p=waitForMonitorWithTimeout(primary,10000);check(p!=null,"archive standard-route player opened");
+  check("http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=qa.mp3&FileType=video".equals(p.getIntent().getStringExtra("source"))&&"standard".equals(p.getIntent().getStringExtra("archiveRoute")),"default archive video uses original standard FileType=video route with no HD flag");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Try provider resolver"),"previous provider resolver accessible inside default video player");
+  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Play video");
+  ActivityMonitor alternate=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Play video (alternate source)");awaitDialogTitle("Alternate video source");check(clickDialogItem("Provider resolver"),"alternate resolver explicitly selectable in archive details");
+  Activity q=waitForMonitorWithTimeout(alternate,10000);check(q!=null,"mocked previous resolver player opened");
+  check("https://www.kolhashiurim.com/qa.mp4".equals(q.getIntent().getStringExtra("source"))&&"resolver".equals(q.getIntent().getStringExtra("archiveRoute")),"exact prior native archive resolver route preserved");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Try standard video route"),"standard route always offered even without HD flag");
+  ActivityMonitor switched=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  check(clickDialogItem("Try standard video route"),"standard route switch explicitly reachable");
+  Activity r=waitForMonitorWithTimeout(switched,10000);check(r!=null&&"standard".equals(r.getIntent().getStringExtra("archiveRoute")),"explicit alternate switch uses standard route");
+  key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Play video");
+ }
  void verifyVideoDiagnostics()throws Exception{
   Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field inst=service.getDeclaredField("instance");inst.setAccessible(true);Object actual=inst.get(null);
   Field specField=service.getDeclaredField("spec");specField.setAccessible(true);Object spec=specField.get(actual);
@@ -121,15 +138,31 @@ public final class Journey extends Instrumentation {
   work.post(()->{try{local.setBoolean(spec,true);}catch(Throwable e){err.set(e);}finally{restore.countDown();}});
   check(restore.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"offline source classification restored");
   Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);
-  String log=(String)report.invoke(null);check(log.contains("mode=sync")&&log.contains("seek_end")&&log.contains("tracks")&&log.contains("video_size="),"diagnostics record real video seek and tracks");
+  String log=(String)report.invoke(null);check(log.contains("mode=exact")&&log.contains("seek_end")&&log.contains("tracks")&&log.contains("video_size="),"diagnostics record real video seek and tracks");
   check(!log.contains("Synthetic video")&&!log.contains("/sdcard/")&&!log.contains("http://"),"diagnostic excludes source, title and paths");
   key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(clickDialogItem("Export diagnostics"),"direct export action available from player Options");
   File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File[] reports=new File[0];long exportEnd=SystemClock.uptimeMillis()+5000;
-  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.3-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
+  while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.4-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
   check(reports!=null&&reports.length==1&&reports[0].length()>0,"real diagnostics TXT exported to Downloads");
   long old=sessionId();int before=snapshotPosition();serviceCommand("recover-video",0);
   long end=SystemClock.uptimeMillis()+10000;while((sessionId()==old||snapshotPosition()<Math.max(0,before-3000))&&SystemClock.uptimeMillis()<end)sleep(200);
   awaitText(player,"Playing");check(sessionId()!=old&&snapshotPosition()>=Math.max(0,before-3000),"manual video recovery recreates decoder while retaining time");
+  // Drive the actual service with our generated MP4, only altering its local
+  // classification inside this disposable instrumentation process. No URI or
+  // provider access is changed and no codec/network simulation is claimed.
+  serviceCommand("seek",6106);sleep(900);
+  Object now=server(),currentSpec=specField.get(now);Handler currentWork=(Handler)workField.get(now);
+  long previous=sessionId();java.util.concurrent.CountDownLatch switched=new java.util.concurrent.CountDownLatch(1);
+  currentWork.post(()->{try{local.setBoolean(currentSpec,false);act.invoke(now,previous,"recover-video",0);}catch(Throwable e){err.set(e);}finally{switched.countDown();}});
+  check(switched.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"synthetic decoder restarted with streamed-video startup policy");
+  long ready=SystemClock.uptimeMillis()+10000;Field prepared=service.getDeclaredField("prepared");prepared.setAccessible(true);
+  while((sessionId()==previous||!prepared.getBoolean(now))&&SystemClock.uptimeMillis()<ready)sleep(150);
+  check(sessionId()!=previous&&prepared.getBoolean(now),"remote-startup policy prepared the same synthetic MP4");
+  java.util.concurrent.CountDownLatch localAgain=new java.util.concurrent.CountDownLatch(1);
+  currentWork.post(()->{try{local.setBoolean(currentSpec,true);}catch(Throwable e){err.set(e);}finally{localAgain.countDown();}});
+  check(localAgain.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"synthetic decoder local classification restored");
+  String replayLog=(String)report.invoke(null);check(replayLog.contains("startup_resume_skipped saved_ms=")&&replayLog.contains("start_ms=0"),"actual service skips near-zero streamed video resume seek");
+  awaitText(player,"Playing");check(snapshotPosition()<6000,"restarted near-start clip plays from beginning");
   serviceCommand("seek",0);sleep(700);
  }
  boolean clickDialogItem(String text){
@@ -283,7 +316,9 @@ public final class Journey extends Instrumentation {
    else throw new AssertionError("unexpected fixture operation "+operation);
    return parse.invoke(null,new ByteArrayInputStream(("<Result>"+data+"</Result>").getBytes("UTF-8")));
   });
-  Constructor<?> ctor=provider.getDeclaredConstructor(transport);ctor.setAccessible(true);Object instance=ctor.newInstance(fake);Field field=a.getClass().getDeclaredField("provider");field.setAccessible(true);runOnMainSync(()->{try{field.set(a,instance);}catch(Exception e){throw new RuntimeException(e);}});
+  Class<?> resolver=type("com.shomer.kolh.nativeui.Provider$Resolver");
+  Object fakeResolver=Proxy.newProxyInstance(target.getClassLoader(),new Class<?>[]{resolver},(o,m,p)->{String route=(String)p[0];if(!route.startsWith("https://api.kolhalashon.com/iPhone/GetMediaURL.aspx?FileID="))throw new AssertionError("unexpected resolver route");return "https://www.kolhashiurim.com/qa.mp4";});
+  Constructor<?> ctor=provider.getDeclaredConstructor(transport,resolver);ctor.setAccessible(true);Object instance=ctor.newInstance(fake,fakeResolver);Field field=a.getClass().getDeclaredField("provider");field.setAccessible(true);runOnMainSync(()->{try{field.set(a,instance);}catch(Exception e){throw new RuntimeException(e);}});
  }
  void resume()throws Exception{
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();

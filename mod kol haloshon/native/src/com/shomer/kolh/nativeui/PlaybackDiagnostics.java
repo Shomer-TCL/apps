@@ -12,7 +12,7 @@ final class PlaybackDiagnostics {
  static synchronized void reset(){events.clear();dropped=0;begin=SystemClock.elapsedRealtime();}
  static synchronized void add(String event){if(events.size()==LIMIT){events.removeFirst();dropped++;}events.addLast("+"+(SystemClock.elapsedRealtime()-begin)+"ms "+event);}
  static synchronized String report(){
-  StringBuilder b=new StringBuilder("Kol Haloshon.test 0.1.3 playback diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\nNo titles, URLs, keys, access codes, or paths.\nEvents "+events.size()+"/"+LIMIT+", dropped "+dropped+"\n");
+  StringBuilder b=new StringBuilder("Kol Haloshon.test 0.1.4 playback diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\nNo titles, URLs, keys, access codes, or paths.\nEvents "+events.size()+"/"+LIMIT+", dropped "+dropped+"\n");
   for(String e:events)b.append(e).append('\n');return b.toString();
  }
  private static int number(MediaFormat f,String k){try{return f.getInteger(k);}catch(RuntimeException e){return 0;}}

@@ -43,3 +43,30 @@ The hardware feedback reported an empty bottom system navigation strip and slow 
 ## Debug 2.59 TCL-specific softkey fix
 
 Owner screenshot 240×320 showed an opaque gray bottom strip covering *all* app softkeys on Home despite the 2.58 navigation inset fix. Exact Shomer Phone TclMenuBar implementation identifies the vendor DecorView MenuBar (feature 15, id 0x01020062, android.widget.MenuBar), which reports no navigation inset. Port that established narrow guard: request feature before content, invoke the existing Activity.removeMenuBar if present, and hide exact vendor-class-shaped views after setContentView and on subsequent layouts, preserving ordinary app softkey views and status bar. Transparent navigation-color fallback. AOSP cannot reproduce the vendor's actual class; test a vendor-shaped synthetic overlay added to the real activity hierarchy and verify normal controls are retained. Physical Flip 2 confirmation remains necessary.
+
+## 0.1.4 isolated archive video regression trial
+
+Physical 0.1.3 report: 1920×1080 archive, about 49.8 s preparation, then
+10.5 s seeking to a saved 6.1 s position, explicit MEDIA_INFO_VIDEO_NOT_PLAYING
+(-22) and subsequently fixed 8.1 s position with buffering and no confirmed
+first frame. This establishes the symptom and the unnecessary near-start resume,
+not the underlying provider/codec cause. The prepare delay began before the seek;
+0.1.3 did not alter archive source choice. Live quality controls are unrelated.
+
+Rechecked exact original 2.53 APK SHA-256
+`1a95cf2a48667d5a1c4e39b61fa41ffabe84362d027d380a3ce4d2f426b1b3fd`,
+`FileInfo.getMediaUrl(MyApp,boolean,boolean)`, non-local/non-live video branch:
+native resolver `iPhone/GetMediaURL.aspx?FileID=...&FileType=video`; direct
+`Downloads/DownloadByFileID.aspx?FileID=...&FileType=video` or `FileType=hd`.
+This trial starts ordinary archived videos by the original direct standard route,
+regardless of catalog HD flag, with manual previous resolver and original HD
+compatibility choices (HD only when actually flagged). No lower resolution is
+guaranteed from a URL name; physical provider response still needs confirmation.
+A public numeric live replay retains its established resolver by default and
+offers the standard FileID route explicitly; code-protected and legacy filename
+replay never gain an invented route. No automatic retries or route cycling.
+Restore 0.1.2 precise seek mode, coalesce rapid remote-video user taps, and avoid
+only an automatic non-live non-local video resume under 15 s. Explicit seeks,
+local media, live and audio source/position policies are unchanged. Diagnostics
+show route, actual video dimensions, decoder missing-picture signal and elapsed
+buffering, without identifiers or sources. All QA remains synthetic and fenced.

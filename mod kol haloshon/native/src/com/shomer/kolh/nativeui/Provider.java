@@ -212,6 +212,10 @@ final class Provider {
         boolean locked(){return code!=null&&!code.isEmpty()&&!code.equals("@@@@@@");}
         boolean accepts(String input){return !locked()||code.equals(input);}
     }
+    // A public numeric replay uses the same authorized FileID resolver as the
+    // normal archive. Offer the standard FileID route explicitly, never for
+    // code-protected or legacy filename replay (which uses a distinct contract).
+    static boolean publicNumericVideoReplay(Live x){return x!=null&&x.video&&x.replay&&!x.locked()&&x.id!=null&&x.id.matches("[0-9]{4,64}");}
     List<Live> live(boolean video,boolean replay,boolean he)throws Exception{
         Response res=soap(video?"GetLiveVideoListWithAccessCode2":"GetNewLiveAudioList2",args("Hozrim",replay?"1":"0","English",he?"0":"1"));
         List<Live> out=new ArrayList<>();
@@ -257,6 +261,17 @@ final class Provider {
         if(key==null||key.isEmpty()||key.length()>4096)throw new IOException("invalid archive record");
         String uri=API+"Downloads/DownloadByFileID.aspx?FileID="+encode(key)+"&FileType=video";
         if(!trusted(uri))throw new IOException("invalid archive route");return uri;
+    }
+    // Exact original FileInfo.getMediaUrl routes. "standard" requests the original
+    // FileType=video rather than FileType=hd; server resolution remains unknown.
+    static final String ARCHIVE_STANDARD="standard",ARCHIVE_NATIVE="resolver",ARCHIVE_HD="hd-compat";
+    String archiveVideoUri(String key,boolean hd,String route)throws Exception{
+        if(key==null||key.isEmpty()||key.length()>4096)throw new IOException("invalid archive record");
+        FileData f=new FileData();f.FileName=key;f.HD=hd;
+        if(ARCHIVE_STANDARD.equals(route))return standardArchiveVideoUri(key);
+        if(ARCHIVE_NATIVE.equals(route))return archiveUri(f,true,true,false);
+        if(ARCHIVE_HD.equals(route)&&hd)return archiveUri(f,true,false,false);
+        throw new IOException("unsupported archive video route");
     }
     private String resolveMedia(String escapedId,boolean video)throws Exception{
         String value=resolver.resolve("https://api.kolhalashon.com/iPhone/GetMediaURL.aspx?FileID="+escapedId+"&FileType="+(video?"video":"audio"));

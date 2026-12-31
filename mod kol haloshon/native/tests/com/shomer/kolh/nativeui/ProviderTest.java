@@ -36,6 +36,8 @@ public final class ProviderTest {
   expect(nativeProvider.liveUri(numeric.get(0),"").endsWith("qa.mp4")&&resolved.get(1).contains("FileID=43004097&FileType=video"),"actual modern replay numeric ID resolves provider media");
   boolean replayRejected=false;try{nativeProvider.liveUri(numeric.get(1),"wrong");}catch(IOException e){replayRejected=true;}
   expect(replayRejected&&resolved.size()==2,"locked numeric replay never resolves before access admission");
+  expect(Provider.publicNumericVideoReplay(numeric.get(0))&&!Provider.publicNumericVideoReplay(numeric.get(1)),"alternate standard video route only for unprotected numeric video replay");
+
   String[] types={"TOPIC","RABBI","DAFYOMI","PARASHA","MOADIM","HH"},methods={"SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParashaShort","SearchMoadimShort","SearchHH"};
   for(int i=0;i<types.length;i++){
    List<Provider.Hit> hits=p.search(types[i],"sample","Hebrew|English|Idish|Franch|Spanish|OtherLang",true,true,true,false);
@@ -82,6 +84,22 @@ public final class ProviderTest {
   expect(LiveHls.choose(master,variants,LiveHls.LOW,(codec,w,h,fps)->LiveHls.UNSUPPORTED).uri==null,"all known incompatible preserves hosted fallback");
   expect(LiveHls.choose(master,variants,LiveHls.LOW,(codec,w,h,fps)->LiveHls.UNKNOWN).uri.endsWith("/low.m3u8"),"unknown capability is not treated as incompatible");
   expect(Provider.standardArchiveVideoUri("example-id").endsWith("FileID=example-id&FileType=video"),"known standard archive route");
+  expect(p.archiveVideoUri("example-id",true,Provider.ARCHIVE_STANDARD).endsWith("FileID=example-id&FileType=video"),"standard trial route even when catalog flags HD");
+  expect(p.archiveVideoUri("example-id",false,Provider.ARCHIVE_STANDARD).endsWith("FileID=example-id&FileType=video"),"standard route without HD metadata");
+  expect(p.archiveVideoUri("example-id",true,Provider.ARCHIVE_HD).endsWith("FileID=example-id&FileType=hd"),"original HD compatibility alternative");
+  expect(nativeProvider.archiveVideoUri("example-id",false,Provider.ARCHIVE_NATIVE).endsWith("qa.mp4")&&resolved.get(resolved.size()-1).contains("FileID=example-id&FileType=video"),"previous native video resolver still available with no HD flag");
+  boolean notHd=false;try{p.archiveVideoUri("example-id",false,Provider.ARCHIVE_HD);}catch(IOException e){notHd=true;}expect(notHd,"do not invent HD route for unflagged archive");
+  boolean badRoute=false;try{p.archiveVideoUri("example-id",false,"arbitrary");}catch(IOException e){badRoute=true;}expect(badRoute,"no arbitrary video route");
+  boolean badKey=false;try{p.archiveVideoUri("",true,Provider.ARCHIVE_STANDARD);}catch(IOException e){badKey=true;}expect(badKey,"empty video archive key rejected");
+  expect(PlaybackPolicy.startupPosition(false,true,false,6106,90000)==0,"Flip 2 reported tiny video resume skips network seek");
+  expect(PlaybackPolicy.startupPosition(false,true,false,14999,90000)==0&&PlaybackPolicy.startupPosition(false,true,false,15000,90000)==15000,"bounded remote video resume skip");
+  expect(PlaybackPolicy.startupPosition(false,true,false,30000,90000)==30000,"nontrivial remote video resume retained");
+  expect(PlaybackPolicy.startupPosition(false,true,true,6106,90000)==6106,"local video exact resume unchanged");
+  expect(PlaybackPolicy.startupPosition(false,false,false,6106,90000)==6106,"remote audio exact resume unchanged");
+  expect(PlaybackPolicy.startupPosition(false,true,false,85000,90000)==0&&PlaybackPolicy.startupPosition(true,true,false,30000,90000)==0,"near-end and live reset unchanged");
+  expect(PlaybackPolicy.resolution(1920,1080).equals("full-hd")&&PlaybackPolicy.resolution(1080,1920).equals("full-hd"),"reported 1080p dimensions identified independent of orientation");
+  expect(PlaybackPolicy.resolution(0,0).equals("unknown")&&PlaybackPolicy.resolution(320,240).equals("below-hd"),"diagnostic resolution class not inferred without dimensions");
+
   expect(Provider.unnamedLive("05:04 -")&&!Provider.unnamedLive("05:04 - Example Rabbi"),"time-only live placeholder");
   expect(Provider.category("unknown","To search by Parshas Hashavua").equals("PARASHA"),"owner category label fallback");
   expect(Provider.category("Hebrew|MoadeyShanaDir","other").equals("MOADIM"),"original category path fallback");
