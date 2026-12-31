@@ -276,11 +276,11 @@ PYHLS
 "$ADB" push "$base/hls/video/." /sdcard/Download/KolHlsQA/video/
 
 # Production downloads and catalog are seeded while exact 0.1.1 is installed.
-"$ADB" shell sha256sum '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3' '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4' > "$base/media-before.txt"
+"$ADB" shell "sha256sum '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3' '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4'" > "$base/media-before.txt"
 "$ADB" install -r -g "$base/native-test.apk"
 "$ADB" shell dumpsys package com.shomer.kolh | grep -F 'versionCode=3 '
 "$ADB" shell sha256sum /data/data/com.shomer.kolh/databases/AndroidKhlDb.sqlite > "$base/catalog-after.txt"
-"$ADB" shell sha256sum '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3' '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4' > "$base/media-after.txt"
+"$ADB" shell "sha256sum '/sdcard/Music/KolHalashon/Audio QA/Synthetic audio.mp3' '/sdcard/Movies/KolHalashon/Video QA/Synthetic video.mp4'" > "$base/media-after.txt"
 cmp "$base/catalog-before.txt" "$base/catalog-after.txt"; cmp "$base/media-before.txt" "$base/media-after.txt"
 "$ADB" shell cat /data/data/com.shomer.kolh/files/upgrade-sentinel | grep -Fx stable-private
 "$ADB" shell pm path com.shomer.kolh | grep -F package:
