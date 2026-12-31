@@ -223,7 +223,7 @@ echo 'PASS: offline launch, merge, rename, coexistence and no-Google in-place up
 "$ADB" uninstall com.shomer.kolh2
 "$ADB" install "$base/diagnostic-test.apk"
 "$ADB" install "$base/qa-unsigned-test.apk"
-"$ADB" shell dumpsys package com.shomer.kolh2 | grep -F 'versionCode=1 '
+"$ADB" shell dumpsys package com.shomer.kolh2 | grep -F 'versionCode=2 '
 "$ADB" shell pm path com.khl.www2 | grep -F package:
 # Offline synthetic video (silence/plain color) and two-page vector PDF.
 ffmpeg -nostdin -loglevel error -f lavfi -i color=c=0x173455:s=240x180:r=15 -f lavfi -i anullsrc=r=44100:cl=mono -t 30 -c:v libx264 -profile:v baseline -g 15 -pix_fmt yuv420p -c:a aac -b:a 48k -movflags +faststart "$base/qa-video.mp4"
