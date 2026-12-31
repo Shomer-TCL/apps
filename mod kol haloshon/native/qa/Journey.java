@@ -339,15 +339,19 @@ public final class Journey extends Instrumentation {
   check(error.get()==null&&!old.isAlive()&&"new".equals(get.invoke(cache,(java.util.concurrent.Callable<String>)()->"wrong")),"late prior query cannot replace refreshed results");
  }
  void pressDialogButton(String label){
-  for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
+  long end=SystemClock.uptimeMillis()+5000;
+  while(SystemClock.uptimeMillis()<end){
+   for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
     android.view.accessibility.AccessibilityNodeInfo root=window.getRoot();if(root==null)continue;
     for(android.view.accessibility.AccessibilityNodeInfo node:root.findAccessibilityNodeInfosByText(label)){
-      if(node.isClickable()&&label.contentEquals(node.getText())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){sleep(400);return;}
+      if(node.isClickable()&&node.getText()!=null&&label.equalsIgnoreCase(node.getText().toString())&&node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){sleep(400);return;}
     }
+   }
+   sleep(150);
   }
   throw new AssertionError("dialog button missing: "+label);
-
  }
+
  // Test-only reflection injects a synthetic transport into the actual production Activity.
  // No endpoint override, fixture switch, or test component is packaged in the released APK.
  void injectProvider(Activity a)throws Exception{
