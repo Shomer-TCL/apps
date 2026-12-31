@@ -19,8 +19,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Offline instrumentation only; generated test fixtures and synthetic HTML. */
 public final class Journey extends Instrumentation{
-    int checks;Activity activity;boolean prior;int fixtureNumber;WebViewClient originalClient;
-    @Override public void onCreate(Bundle args){super.onCreate(args);prior="prior".equals(args.getString("phase"));start();}
+    int checks;Activity activity;boolean prior,regression,navigationOnly;int fixtureNumber;WebViewClient originalClient;
+    @Override public void onCreate(Bundle args){super.onCreate(args);prior="prior".equals(args.getString("phase"));regression="regression".equals(args.getString("phase"));navigationOnly="navigation".equals(args.getString("phase"));start();}
     void check(boolean pass,String label){if(!pass)throw new AssertionError(label);checks++;System.out.println("KOL2_QA_PASS "+label);}
     void waitFor(long ms){SystemClock.sleep(ms);waitForIdleSync();}
     void key(int k){long t=SystemClock.uptimeMillis();sendKeySync(new KeyEvent(t,t,KeyEvent.ACTION_DOWN,k,0));sendKeySync(new KeyEvent(t,SystemClock.uptimeMillis(),KeyEvent.ACTION_UP,k,0));waitFor(300);}
@@ -193,6 +193,7 @@ public final class Journey extends Instrumentation{
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
+            if(!regression){
             Activity home=open("MainActivity",null);
             check(has(home,"Options")&&has(home,"Back"),"in-app main and visible native softkeys");
             if(prior){
@@ -225,6 +226,12 @@ public final class Journey extends Instrumentation{
             openedSettings=settingsFromShortcut(w);Boolean second=toggleBackgroundPreference(background,first);returnFromSettings(openedSettings,w);
             check(!first.equals(second)&&policy(home,w).equals(second),"both explicit true/false switch policies preserved");
             testNullVisibilityGuard(w);
+            ActivityMonitor downloadsMonitor=addMonitor("com.khl.www2.LocalFilesBrowser",null,false);
+            option(2);
+            Activity downloaded=waitForMonitorWithTimeout(downloadsMonitor,5000);
+            check(downloaded!=null,"native Downloads shortcut opens verified original activity");
+            check(second.equals(downloaded.getIntent().getSerializableExtra("playInBackground")),"Downloads receives exact original background policy");
+            removeMonitor(downloadsMonitor);finish(downloaded);check(has(home,"Options"),"returning from Downloads restores portal");
             load(w,"<html dir='rtl'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:4px}button,input,[role=button],a{display:block;width:200px;height:32px;margin:3px;border:1px solid #888}</style><body>"+
                 "<button id='first' onclick='window.hit=1'><span tabindex='0'>First control</span></button><input id='q' type='search' value='PRIVATE_NAV_INPUT' placeholder='Find synthetic lesson'>"+
                 "<div id='role' role='button' onclick='window.hit=2'>Role control</div><a href='https://outside.invalid/' onclick='window.hit=99'>External link</a></body></html>");
@@ -255,6 +262,11 @@ public final class Journey extends Instrumentation{
             check("1".equals(val("window.hit||0",w)),"native Page controls chooses actual visible original item");
             option(1);check("true".equals(val("document.activeElement.id==='q'",w)),"Search field action opens unique semantic field after native menu dismiss");
             key(KeyEvent.KEYCODE_BACK);check("false".equals(val("document.activeElement.id==='q'",w))&&has(home,"Back"),"physical Back exits editing without leaving page");
+            option(1);check("true".equals(val("document.activeElement.id==='q'",w)),"edit before provider auto-navigation");
+            val("history.pushState({},'', '/he/regularSite/search/app');document.body.innerHTML=\"<button id='auto' onclick='window.autoHit=1'>Auto result</button>\";true",w);
+            waitFor(1100);check(has(home,"Back")&&!has(home,"Done"),"provider auto-navigation releases stale edit mode");
+            key(KeyEvent.KEYCODE_DPAD_DOWN);key(KeyEvent.KEYCODE_DPAD_CENTER);
+            check("1".equals(val("window.autoHit||0",w)),"physical navigation recovered after provider auto-route");
             load(w,"<html><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0}button{display:block;width:198px;height:32px;margin:2px}#drawer{position:fixed;top:0;left:0;bottom:0;width:92%;background:white;z-index:100}#pane{height:105px;overflow-y:auto}</style>"+
                 "<button id='background' onclick='window.bad=1'>Background</button><div id='drawer'><input type='search' placeholder='Search fixture' style='height:26px;width:190px'>"+
                 "<button onclick=\"document.querySelector('#drawer').remove()\">Close</button><div id='pane'><button onclick='window.hit=1'>Item 1</button><button onclick='window.hit=2'>Item 2</button><button onclick='window.hit=3'>Item 3</button><button onclick='window.hit=4'>Item 4</button><button onclick='window.hit=5'>Item 5</button><button onclick='window.hit=6'>Item 6</button><button onclick='window.hit=7'>Item 7</button></div></div></html>");
@@ -284,9 +296,12 @@ public final class Journey extends Instrumentation{
             try(Cursor c=getTargetContext().getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name"},"_display_name LIKE ?",new String[]{"Kol-Haloshon-v2-0.0.3-%.txt"},"_id DESC")){
                 if(c!=null&&c.moveToFirst()){Uri u=ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,c.getLong(0));try(InputStream in=getTargetContext().getContentResolver().openInputStream(u)){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];for(int n;(n=in.read(b))>0;)out.write(b,0,n);data=out.toString("UTF-8");}}
             }
-            check(data!=null&&data.contains("Kol Haloshon v2 0.0.3")&&data.contains("webview=")&&data.contains("physical_key=")&&data.contains("category=syntax-error")&&data.contains("startup ready=")&&data.contains("navigation action=down result=")&&data.contains("navigation inventory")&&data.contains("result=edit")&&data.contains("result=delivered"),"actual diagnostic export contains technical observations");
+            check(data!=null&&data.contains("Kol Haloshon v2 0.0.3")&&data.contains(" / 5000,")&&data.contains("webview=")&&data.contains("physical_key=")&&data.contains("category=syntax-error")&&data.contains("startup ready=")&&data.contains("navigation action=down result=")&&data.contains("navigation inventory")&&data.contains("result=edit")&&data.contains("result=delivered"),"actual diagnostic export contains technical observations");
             check(!data.contains("https://www.kolhalashon.com/he/regularSite/home/app")&&!data.contains("window.hit")&&!data.contains("AndroidGoogleSignIn")&&!data.contains("PRIVATE_QA_FIXTURE")&&!data.contains("PRIVATE_NAV_INPUT")&&!data.contains("First control")&&!data.contains("Find synthetic lesson")&&!data.contains("outside.invalid"),"diagnostic output excludes raw URLs and page code");
             finish(home);
+            }
+            if(!navigationOnly){
+            getTargetContext().getSharedPreferences("ShomerV2",0).edit().putInt("theme",2).commit();
             Activity prefs=open("PrefsActivity",null);check(has(prefs,"Options")&&has(prefs,"Back"),"settings native footer");screenshot("settings-dark");finish(prefs);
             Activity list=open("LocalFilesBrowser",new Intent().putExtra("playInBackground",false));check(has(list,"Options")&&has(list,"Back"),"local downloads native footer");finish(list);
             String files=getTargetContext().getFilesDir().getAbsolutePath();
@@ -304,6 +319,7 @@ public final class Journey extends Instrumentation{
             AtomicReference<ListView> pages=new AtomicReference<>();runOnMainSync(()->pages.set(findList(pdf.getWindow().getDecorView())));
             check(pages.get()!=null&&pages.get().getCount()==2,"synthetic PDF opens with both pages");screenshot("pdf-dark");
             key(KeyEvent.KEYCODE_DPAD_CENTER);check(pages.get().getSelectedItemPosition()==1,"physical OK turns PDF page");finish(pdf);
+            }
             result.putString("stream","PASS "+checks+" Android offline diagnostic checks\n");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable t){try{screenshot("failure");}catch(Throwable ignored){}result.putString("stream","FAIL "+checks+" checks: "+t.getClass().getSimpleName()+": "+t.getMessage()+"\n"+failureNavigationProof());finish(Activity.RESULT_CANCELED,result);}

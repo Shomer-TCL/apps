@@ -19,7 +19,7 @@ import org.json.*;
  * credentials, full URL parameters, cookies, private headers or media bytes.
  * WebView callbacks expose only observed requests, not a full network trace. */
 public final class Diagnostics {
-    private static final int LIMIT=1200;
+    private static final int LIMIT=BoundedEvents.CAPACITY;
     private static final ArrayDeque<String> events=new ArrayDeque<>();
     private static final long start=SystemClock.elapsedRealtime();
     private static int discarded;
@@ -47,8 +47,7 @@ public final class Diagnostics {
         }catch(Exception e){return "route=unavailable";}
     }
     private static synchronized void log(String msg){
-        if(events.size()>=LIMIT){events.removeFirst();discarded++;}
-        events.addLast("+"+(SystemClock.elapsedRealtime()-start)+"ms "+msg);
+        discarded=BoundedEvents.append(events,"+"+(SystemClock.elapsedRealtime()-start)+"ms "+msg,discarded);
     }
     public static void screen(Activity a){
         String v="unknown";try{android.content.pm.PackageInfo info=WebView.getCurrentWebViewPackage();if(info!=null&&info.versionName!=null&&info.versionName.matches("[0-9.]{1,35}"))v=info.versionName;}catch(Exception ignored){}
@@ -100,7 +99,7 @@ public final class Diagnostics {
     public static void navigation(String action,JSONObject j,boolean routeChanged){
         // Never log raw JSON. Explicit categories and bounded integers only;
         // labels in the transient native chooser are ignored completely.
-        String op=known(action,"up","down","left","right","ok","exit-edit","reset","search","controls","choose","inspect");
+        String op=known(action,"up","down","left","right","ok","exit-edit","reset","search","controls","choose","inspect","edit-status");
         String result=known(j.optString("result"),"focus","scroll-focus","scroll","edge","none","editing","edit","edit-exit","focus-failed","blocked","stale","delivered","inspect","reset","controls","search-unavailable","error");
         String selected=known(j.optString("selected"),"none","link","button","edit","search","select","toggle","control");
         String active=known(j.optString("active"),"none","link","button","edit","search","select","toggle","control");
@@ -145,13 +144,16 @@ public final class Diagnostics {
         });
     }
     public static void export(Activity a){
-        String report; synchronized(Diagnostics.class){
+        // Snapshot only immutable event references/count at the export tap
+        // (after the final sample). String formatting, encoding and file I/O
+        // run on the worker, not the physical-key UI thread.
+        final ArrayList<String> snapshot;final int dropped;
+        synchronized(Diagnostics.class){snapshot=new ArrayList<>(events);dropped=discarded;}
+        new Thread(()->{
             StringBuilder b=new StringBuilder("Kol Haloshon v2 0.0.3 diagnostic report\nAndroid API: "+Build.VERSION.SDK_INT+"\n"+
                  "Observed WebView metadata; not a full network trace. No user text, titles, credentials, query values, full URLs, cookies or private header values.\n"+
-                 "Events "+events.size()+" / "+LIMIT+", older events dropped "+discarded+"\n\n");
-            for(String s:events)b.append(s).append('\n');report=b.toString();
-        }
-        final String text=report;new Thread(()->{
+                 "Events "+snapshot.size()+" / "+LIMIT+", older events dropped "+dropped+"\n\n");
+            for(String event:snapshot)b.append(event).append('\n');String text=b.toString();
             Uri item=null;
             try{
                 String filename="Kol-Haloshon-v2-0.0.3-"+new SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".txt";

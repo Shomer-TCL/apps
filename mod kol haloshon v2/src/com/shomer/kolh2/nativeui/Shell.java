@@ -52,7 +52,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
         Screen s=screens.get(a);if(s==null){s=new Screen(a);screens.put(a,s);Diagnostics.screen(a);}
         s.visible=true;s.install();if(s.p!=null&&s.p.dark!=new Palette(a).dark)s.apply();main.removeCallbacks(s.tick);main.post(s.tick);
     }
-    public void onActivityPaused(Activity a){Screen s=screens.get(a);if(s!=null){s.visible=false;s.pressed=-1;s.portal.pause();main.removeCallbacks(s.tick);}}
+    public void onActivityPaused(Activity a){Screen s=screens.get(a);if(s!=null){s.visible=false;s.pressed=-1;s.preImePending=-1;s.portal.pause();main.removeCallbacks(s.tick);}}
     public void onActivityStopped(Activity a){}
     public void onActivitySaveInstanceState(Activity a,Bundle b){}
     public void onActivityDestroyed(Activity a){Screen s=screens.remove(a);if(s!=null){s.visible=false;main.removeCallbacks(s.tick);s.clearAdapter();s.portal.close();}}
@@ -62,12 +62,35 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
     static boolean direction(int k){return k==19||k==20||k==21||k==22;}
     public static boolean handle(Activity a,KeyEvent e){
         Screen s=screens.get(a);if(s==null||!s.visible||s.dialog!=null&&s.dialog.isShowing())return false;
+        // Defensive: never process the same Android Back event twice if it
+        // was already consumed by the dedicated WebView's pre-IME callback.
+        if(e.getKeyCode()==KeyEvent.KEYCODE_BACK&&e.getDownTime()==s.preImeHandled)return true;
         return s.handle(e);
+    }
+    public static boolean handlePreIme(WebView w,int key,KeyEvent e){
+        if(w==null||key!=KeyEvent.KEYCODE_BACK||e==null||e.getKeyCode()!=key)return false;
+        for(Screen s:screens.values()){
+            if(!s.web()||s.webView()!=w||!s.visible||s.dialog!=null&&s.dialog.isShowing())continue;
+            if(e.getAction()==KeyEvent.ACTION_DOWN){
+                if(s.preImePending==e.getDownTime())return true;
+                if(e.getRepeatCount()!=0||!s.webEditable||!Diagnostics.providerPage(w.getUrl()))return false;
+                s.preImePending=e.getDownTime();s.preImeHandled=e.getDownTime();return true;
+            }
+            if(e.getAction()==KeyEvent.ACTION_UP&&s.preImePending==e.getDownTime()){
+                s.preImePending=-1;
+                if(!e.isCanceled()&&s.webEditable&&Diagnostics.providerPage(w.getUrl())){
+                    Diagnostics.key(key,"release-pre-ime");s.back();
+                }
+                return true; // consume the paired release even if edit ended meanwhile
+            }
+            return false; // ordinary Back or unrelated event: original WebView
+        }
+        return false;
     }
     static final class Screen{
         final Activity a;final String kind;final PortalNav portal;
         Palette p;LinearLayout shell,chrome,footer;FrameLayout body;TextView title,center,backLabel,info;ProgressBar progress;ListView list;Rows rows;Dialog dialog;
-        boolean visible,full,onlineMedia,webEditable,repeated;int pressed=-1;long lastRepeat,lastSample,pressTime;
+        boolean visible,full,onlineMedia,webEditable,repeated;int pressed=-1;long lastRepeat,lastSample,pressTime,preImePending=-1,preImeHandled=-1;
         Screen(Activity a){this.a=a;kind=a.getClass().getSimpleName();portal=new PortalNav(a);}
         boolean player(){return kind.equals("MediaPlayer");}
         boolean pdf(){return kind.equals("PdfViewerActivity");}
@@ -78,6 +101,7 @@ public final class Shell implements Application.ActivityLifecycleCallbacks {
             if(!visible||a.isFinishing()||a.isDestroyed())return;
             install();if(player())refreshPlayer();
             if(web()&&SystemClock.elapsedRealtime()-lastSample>=8000){lastSample=SystemClock.elapsedRealtime();Diagnostics.sample(webView());if(!onlineMedia)portal.send(webView(),"inspect",p.accent,Screen.this::webState);}
+            else if(web()&&webEditable&&!onlineMedia)portal.send(webView(),"edit-status",p.accent,Screen.this::webState);
             main.postDelayed(this,500);
         }};
         void install(){

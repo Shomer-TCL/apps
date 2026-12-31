@@ -32,11 +32,30 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$base/sdk/system-images/android-30/default" "$base/downloads" "$base/avd"
+# Cache only checksum-verified public tools and upstream OSS WebView.
+public_cache="${PUBLIC_DEPS_CACHE:-$base/public-deps}"
+mkdir -p "$public_cache"
+fetch256() {
+ local url="$1" f="$2" checksum="$3" saved="$public_cache/$2"
+ if ! printf '%s  %s\n' "$checksum" "$saved" | sha256sum -c --status; then
+   rm -f "$saved" "$saved.partial"
+   curl -fsSL --retry 2 --max-time 480 "$url" -o "$saved.partial"
+   printf '%s  %s\n' "$checksum" "$saved.partial" | sha256sum -c
+   mv "$saved.partial" "$saved"
+ fi
+ cp "$saved" "$f"
+}
 fetch() {
  local url="$1" f="$2" bytes="$3" checksum="$4"
- curl -fsSL --retry 2 --max-time 480 "$url" -o "$f"
- test "$(stat -c %s "$f")" = "$bytes"
- printf '%s  %s\n' "$checksum" "$f" | sha1sum -c
+ local saved="$public_cache/$f"
+ if ! [[ -f "$saved" && "$(stat -c %s "$saved")" == "$bytes" ]] || ! printf '%s  %s\n' "$checksum" "$saved" | sha1sum -c --status; then
+   rm -f "$saved" "$saved.partial"
+   curl -fsSL --retry 2 --max-time 480 "$url" -o "$saved.partial"
+   test "$(stat -c %s "$saved.partial")" = "$bytes"
+   printf '%s  %s\n' "$checksum" "$saved.partial" | sha1sum -c
+   mv "$saved.partial" "$saved"
+ fi
+ cp "$saved" "$f"
 }
 cd "$base/downloads"
 fetch https://dl.google.com/android/repository/build-tools_r37_linux.zip build-tools.zip 66135704 70954e99f4c3d9d46ee70fa32624672fe7cd6ebe
@@ -50,26 +69,25 @@ mkdir -p "$base/work"
 curl -fsSL --retry 2 --max-time 120 https://github.com/Shomer-TCL/apps/releases/download/kol-halashon-v2-v0.0.2/shomer-kol-haloshon-v2-0.0.2.apk -o "$base/work/prior.apk"
 printf '%s  %s\n' f236a900e010a0c80ae46ac985fa423e5a76dc0e2927949fe14244d92de4b1d5 "$base/work/prior.apk" | sha256sum -c
 "$bt/apksigner" verify --min-sdk-version 29 --print-certs "$base/work/prior.apk" | grep -F '10e9ff9c5eab7e2a12b56eb0a92a012848c3e1953c7ae1a9941cdde2809e3eda'
-curl -fsSL --retry 2 --max-time 180 https://dl.google.com/android/repository/platform-30_r03.zip -o platform.zip
-printf '%s  %s\n' f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d84e platform.zip | sha256sum -c
+fetch256 https://dl.google.com/android/repository/platform-30_r03.zip platform.zip f3f5b75744dbf6ee6ed3e8174a71e513bfee502d0bc3463ea97e517bff68d84e
 unzip -q platform.zip -d "$base/sdk"
 platform="$base/sdk/android-11/android.jar"
-if [[ "${RETEST_ARTIFACT:-}" == 18305757633 ]]; then
+if [[ -n "${RETEST_SPEC:-}" && "$RETEST_SPEC" != kolv2-navigation ]]; then
   # Immutable failed-fixture run retained the exact candidate. Reuse it
   # unchanged; do not rebuild/sign anything with the production key.
   repo=Shomer-TCL/apps
-  source=8cae05d914eccf8170b7fd41ec24bdde63a6c6dd
-  run=52905780460
-  expected=84cab61e8d9d183b888497d97b732cf41649159093a4a07f147ca1ae1e470037
+  [[ "$RETEST_SPEC" =~ ^kolv2-navigation-retest:([0-9]+):([0-9]+):([a-f0-9]{64}):([a-f0-9]{40})$ ]]
+  run="${BASH_REMATCH[1]}"; artifact="${BASH_REMATCH[2]}"; expected="${BASH_REMATCH[3]}"; source="${BASH_REMATCH[4]}"
   test -n "${GH_TOKEN:-}"
-  gh api "repos/$repo/actions/artifacts/18305757633" > "$base/work/retest-artifact.json"
-  jq -e --arg source "$source" --argjson run "$run"     '.id==18305757633 and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$source and .name=="kol-v2-navigation-proof-8cae05d914eccf8170b7fd41ec24bdde63a6c6dd-1"' "$base/work/retest-artifact.json" >/dev/null
+  gh api "repos/$repo/actions/artifacts/$artifact" > "$base/work/retest-artifact.json"
+  jq -e --arg source "$source" --argjson run "$run" --argjson artifact "$artifact" '.id==$artifact and .expired==false and .workflow_run.id==$run and .workflow_run.head_sha==$source and (.name|startswith("kol-v2-navigation-proof-"+$source+"-"))' "$base/work/retest-artifact.json" >/dev/null
+  name=$(jq -r .name "$base/work/retest-artifact.json")
   mkdir -p "$base/work/retained"
-  gh run download "$run" -R "$repo" -n "kol-v2-navigation-proof-$source-1" -D "$base/work/retained"
+  gh run download "$run" -R "$repo" -n "$name" -D "$base/work/retained"
   (cd "$base/work/retained"; sha256sum -c candidate.sha256)
   printf '%s  %s\n' "$expected" "$base/work/retained/kolh2-0.0.3-unsigned-candidate.apk" | sha256sum -c
   grep -Fx "source_commit=$source" "$base/work/retained/baseline.txt"
-  grep -Fx 'PASS reassembled original engine round-trip: all classes/methods bytecode text unchanged except two verified guards' "$base/work/retained/baseline.txt"
+  grep -F 'PASS reassembled original engine round-trip: all classes/methods bytecode text unchanged except two verified guards and one dedicated pre-IME Back override' "$base/work/retained/baseline.txt"
   grep -Fx 'PASS unchanged prior runtime entries: 586' "$base/work/retained/baseline.txt"
   # Check this retest has only fixture/workflow/docs changes relative to the
   # exact retained build. Public source, no GitHub credential needed.
@@ -78,17 +96,20 @@ if [[ "${RETEST_ARTIFACT:-}" == 18305757633 ]]; then
   python3 - "$base/work/retest-paths" <<'PYFIXTURE'
 from pathlib import Path
 import sys
-allowed={'.github/workflows/kol-halashon.yml','mod kol haloshon v2/navigation-ci.sh','mod kol haloshon v2/qa/Journey.java','mod kol haloshon v2/NAVIGATION-003.md'}
+allowed={'.github/workflows/kol-halashon.yml','.github/workflows/kol-v2-navigation.yml','mod kol haloshon v2/navigation-ci.sh','mod kol haloshon v2/qa/Journey.java','mod kol haloshon v2/NAVIGATION-003.md'}
 actual=set(Path(sys.argv[1]).read_text().splitlines())
 assert actual<=allowed,actual-allowed
 print('PASS retest source differs only in fixture, workflow, docs:',sorted(actual))
 PYFIXTURE
   cp "$base/work/retained/kolh2-0.0.3-unsigned-candidate.apk" "$base/work/diagnostic.apk"
-  echo "PASS reused exact candidate $expected from prior run $run source $source artifact18305757633, no APK rebuild" | tee -a "$proof/baseline.txt"
+  echo "PASS reused exact candidate $expected from prior run $run source $source artifact $artifact, no APK rebuild" | tee -a "$proof/baseline.txt"
 else
-  test -z "${RETEST_ARTIFACT:-}"
-  curl -fsSL --retry 2 --max-time 120 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$base/work/ecj.jar"
-  curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
+  fetch256 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar ecj.jar 29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29
+  fetch256 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar apktool.jar dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423
+  cp ecj.jar apktool.jar "$base/work/"
+  mkdir -p "$base/work/host-test"
+  javac -d "$base/work/host-test" "$src/src/com/shomer/kolh2/nativeui/BoundedEvents.java" "$src/qa/BoundedEventsQa.java"
+  java -cp "$base/work/host-test" com.shomer.kolh2.nativeui.BoundedEventsQa | tee "$proof/host.txt"
   python3 "$src/upgrade-diagnostic.py" "$base/work/prior.apk" "$base/work/apktool.jar" "$base/work/ecj.jar" "$platform" "$bt" "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
 fi
 unset GH_TOKEN
@@ -214,11 +235,19 @@ if [[ "${MODERN_WEBVIEW:-1}" == 1 ]]; then
   GIT_LFS_SKIP_SMUDGE=1 git clone --no-tags --filter=blob:none https://github.com/Shomer-TCL/shomer-webview webview-patches
   git -C webview-patches checkout --detach 2ab29776279c3cdd36311ffeec7a6ecdc6326a2f
   test "$(git -C webview-patches rev-parse HEAD)" = 2ab29776279c3cdd36311ffeec7a6ecdc6326a2f
+  if ! printf '%s  %s\n' c66024c85de04313e96a9d79dda3f07b2f5251dc6329fcc0949369d5f1c80c85 "$public_cache/webview159-x86.apk" | sha256sum -c --status; then
   GIT_LFS_SKIP_SMUDGE=1 git clone --no-tags --filter=blob:none https://github.com/LineageOS/android_external_chromium-webview_prebuilt_x86_64 webview-x86
   git -C webview-x86 checkout --detach 196df0260cd2d7ecdd94926c010202dc6162d391
   test "$(git -C webview-x86 rev-parse HEAD)" = 196df0260cd2d7ecdd94926c010202dc6162d391
   git -C webview-x86 lfs install --local --skip-smudge
   git -C webview-x86 lfs pull --include webview.apk
+  printf '%s  %s\n' c66024c85de04313e96a9d79dda3f07b2f5251dc6329fcc0949369d5f1c80c85 webview-x86/webview.apk | sha256sum -c
+    cp webview-x86/webview.apk "$public_cache/webview159-x86.apk.partial"
+    mv "$public_cache/webview159-x86.apk.partial" "$public_cache/webview159-x86.apk"
+  else
+    mkdir -p webview-x86
+    cp "$public_cache/webview159-x86.apk" webview-x86/webview.apk
+  fi
   printf '%s  %s\n' c66024c85de04313e96a9d79dda3f07b2f5251dc6329fcc0949369d5f1c80c85 webview-x86/webview.apk | sha256sum -c
   python3 webview-patches/prepare.py x86_64 webview-x86/webview.apk webview-unsigned.apk | tee -a "$proof/baseline.txt"
   "$bt/zipalign" -P 16 -f 4 webview-unsigned.apk webview-aligned.apk
@@ -235,6 +264,7 @@ if [[ "${MODERN_WEBVIEW:-1}" == 1 ]]; then
     actual=$(openssl x509 -in "$name.x509.pem" -outform DER | sha256sum | cut -d' ' -f1)
     if [[ "$actual" == "$stock_cert" ]]; then match=$name; break; fi
   done
+  touch "$public_cache/.verified-complete"
   test -n "$match"
   "$bt/apksigner" sign --key "$match.pk8" --cert "$match.x509.pem" --out webview-test.apk webview-aligned.apk
   "$bt/apksigner" verify --print-certs webview-test.apk | grep -F "$stock_cert"
@@ -281,9 +311,22 @@ PYPDF
 uid=$("$ADB" shell stat -c %u /data/data/com.shomer.kolh2 | tr -d '\r')
 "$ADB" shell "mkdir -p /data/data/com.shomer.kolh2/files; cp /data/local/tmp/qa-video.mp4 /data/local/tmp/qa-pages.pdf /data/data/com.shomer.kolh2/files/; chown -R $uid:$uid /data/data/com.shomer.kolh2/files; restorecon -R /data/data/com.shomer.kolh2/files"
 fence
-timeout 240s "$ADB" shell am instrument -w -r com.shomer.kolh2.qa/com.shomer.kolh2.qa.Journey | tee "$proof/diagnostic.txt"
-grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/diagnostic.txt"
-grep -F 'INSTRUMENTATION_CODE: -1' "$proof/diagnostic.txt"
+# Separate independently reported test groups, sharing the one fenced emulator.
+# Force-stop between groups so neither relies on Activity state from the other.
+failed=0
+for phase in navigation regression; do
+  "$ADB" shell am force-stop com.shomer.kolh2
+  if timeout 240s "$ADB" shell am instrument -w -r -e phase "$phase" com.shomer.kolh2.qa/com.shomer.kolh2.qa.Journey | tee "$proof/$phase.txt" &&
+     grep -E 'PASS [0-9]+ Android offline diagnostic checks' "$proof/$phase.txt" &&
+     grep -F 'INSTRUMENTATION_CODE: -1' "$proof/$phase.txt"; then
+    echo "PASS group $phase"
+  else
+    failed=1
+    "$ADB" pull /data/data/com.shomer.kolh2/files/qa-failure.png "$proof/qa-failure-$phase.png" || true
+  fi
+done
+cat "$proof/navigation.txt" "$proof/regression.txt" > "$proof/diagnostic.txt"
+[[ "$failed" == 0 ]]
 fence
 sha256sum "$base/work/diagnostic.apk" | tee -a "$proof/baseline.txt"
 mv "$proof/kolh2-0.0.3-unsigned-candidate.apk" "$proof/kolh2-0.0.3-unsigned-tested.apk"

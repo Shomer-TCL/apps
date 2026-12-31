@@ -59,7 +59,7 @@ def main():
         lifecycle_guard.patch(root)
         subprocess.run(['java','-jar',tool,'b','--no-apk','-f',str(root)],check=True)
         engine=(root/'build/apk/classes.dex').read_bytes()
-        sources=sorted(ROOT.glob('src/**/*.java'));assert len(sources)==4
+        sources=sorted(ROOT.glob('src/**/*.java'));assert len(sources)==5
         subprocess.run(['java','-jar',str(a.ecj.resolve()),'-1.8','-proc:none','-classpath',str(a.platform.resolve()),'-d',str(classes),*[str(s) for s in sources]],check=True)
         jar=temp/'helper.jar'
         with zipfile.ZipFile(jar,'w') as z:

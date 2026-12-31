@@ -41,7 +41,7 @@ final class PortalNav {
     void send(WebView w,String op,int arg,int token,int accent,Reply done){
         if(closed||w==null||!Diagnostics.providerPage(w.getUrl())){if(done!=null)done.result(null);return;}
         // Periodic samples must never delay actual keypad input.
-        if("inspect".equals(op)&&(!queue.isEmpty()||busy))return;
+        if(("inspect".equals(op)||"edit-status".equals(op))&&(!queue.isEmpty()||busy||waiting))return;
         if(queue.size()>=MAX_QUEUE){Diagnostics.navUnavailable("queue-full");if(done!=null)done.result(null);return;}
         queue.addLast(new Action(w,op,arg,token,accent,done));pump();
     }
@@ -76,7 +76,7 @@ final class PortalNav {
                 try{
                     if(!closed){
                         if(result==null)Diagnostics.navUnavailable("unavailable");
-                        else Diagnostics.navigation(c.op,result,changed);
+                        else if(!"edit-status".equals(c.op)||!result.optBoolean("editing")||changed)Diagnostics.navigation(c.op,result,changed);
                         if(c.reply!=null)c.reply.result(changed?null:result);
                     }
                 }finally{busy=false;pump();}

@@ -106,7 +106,7 @@ def main():
         patch(root)
         subprocess.run(['java','-jar',tool,'b','--no-apk','-f',str(root)],check=True)
         sources=sorted(Path(__file__).resolve().parent.glob('src/**/*.java'))
-        assert len(sources)==4
+        assert len(sources)==5
         subprocess.run(['java','-jar',str(a.ecj.resolve()),'-1.8','-proc:none','-classpath',str(a.platform.resolve()),'-d',str(classes),*[str(s) for s in sources]],check=True)
         jar=temp/'shell.jar'
         with zipfile.ZipFile(jar,'w') as z:

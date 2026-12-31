@@ -13,7 +13,8 @@ MAIN='com/khl/www2/MainActivity.smali'
 WEB='com/khl/www2/MediaWebView.smali'
 MAIN_METHOD='onActivityResult(IILandroid/content/Intent;)V'
 WEB_METHOD='onWindowVisibilityChanged(I)V'
-TARGETS={MAIN:MAIN_METHOD,WEB:WEB_METHOD}
+BACK_METHOD='onKeyPreIme(ILandroid/view/KeyEvent;)Z'
+TARGETS={MAIN:(MAIN_METHOD,),WEB:(BACK_METHOD,WEB_METHOD)}
 
 def split_method(text,signature):
     m=list(re.finditer(r'^\.method[^\n]* '+re.escape(signature)+r'\n.*?^\.end method$',text,re.M|re.S))
@@ -45,10 +46,33 @@ def patch(root):
     method=replace_once(method,
         '    if-nez v0, :cond_0\n\n    invoke-super {p0, p1}, Landroid/webkit/WebView;->onWindowVisibilityChanged(I)V',
         '    if-nez v0, :cond_0\n\n    :shomer_normal_visibility\n    invoke-super {p0, p1}, Landroid/webkit/WebView;->onWindowVisibilityChanged(I)V')
-    f.write_text(left+method+right)
+    assert BACK_METHOD not in left+method+right
+    # Only the dedicated app WebView receives this override. It delegates
+    # ordinary/non-owned Back to the exact original superclass callback.
+    pre_ime=""".method public final onKeyPreIme(ILandroid/view/KeyEvent;)Z
+    .locals 1
+
+    invoke-static {p0, p1, p2}, Lcom/shomer/kolh2/nativeui/Shell;->handlePreIme(Landroid/webkit/WebView;ILandroid/view/KeyEvent;)Z
+
+    move-result v0
+
+    if-eqz v0, :shomer_preime_super
+
+    return v0
+
+    :shomer_preime_super
+    invoke-super {p0, p1, p2}, Landroid/webkit/WebView;->onKeyPreIme(ILandroid/view/KeyEvent;)Z
+
+    move-result v0
+
+    return v0
+.end method
+
+"""
+    f.write_text(left+pre_ime+method+right)
     after=hashes(smali);assert set(before)==set(after)
     assert {name for name in before if before[name]!=after[name]}==set(TARGETS)
-    print('PASS exact lifecycle source edits limited to two smali files; all other original files unchanged')
+    print('PASS exact lifecycle source edits limited to two smali files (two guards and one dedicated pre-IME Back override); all other original files unchanged')
 
 def verify_roundtrip(patched,decoded):
     """After reassembly/redecode, all original classes and every non-target
@@ -58,25 +82,25 @@ def verify_roundtrip(patched,decoded):
     ah,bh=hashes(a),hashes(b);assert set(ah)==set(bh)
     changed={name for name in ah if ah[name]!=bh[name]}
     assert changed<=set(TARGETS),sorted(changed-set(TARGETS))[:8]
-    for file,signature in TARGETS.items():
-        pa,pm,pb=split_method((a/file).read_text(),signature)
-        va,vm,vb=split_method((b/file).read_text(),signature)
-        assert pa==va and pb==vb,file
-        # Normalization may alter labels, but never opcode order or registers.
-        def normal(m):
-            # Map labels to the ordinal of their target instruction rather
-            # than labels' assembler-assigned names. This also permits two
-            # original labels sharing a single program counter to merge.
-            lines=[];targets={}
-            for line in m.splitlines():
-                line=line.strip()
-                if not line or line.startswith('#'):continue
-                if re.fullmatch(r':[A-Za-z0-9_]+',line):
-                    targets[line]=len(lines)
-                else:lines.append(line)
-            def rename(x):
-                label=x.group()
-                return '@pc'+str(targets[label]) if label in targets else label
-            return [re.sub(r'(?<![A-Za-z0-9_]):[A-Za-z0-9_]+',rename,line) for line in lines]
-        assert normal(pm)==normal(vm),file
-    print('PASS reassembled original engine round-trip: all classes/methods bytecode text unchanged except two verified guards')
+    for file,signatures in TARGETS.items():
+        pa=(a/file).read_text();va=(b/file).read_text()
+        for signature in signatures:
+            pl,pm,pr=split_method(pa,signature)
+            vl,vm,vr=split_method(va,signature)
+            pa=pl+pr;va=vl+vr
+            # Map labels to target instruction ordinal, not arbitrary
+            # assembler-assigned names or duplicate labels at the same PC.
+            def normal(m):
+                lines=[];targets={}
+                for line in m.splitlines():
+                    line=line.strip()
+                    if not line or line.startswith('#'):continue
+                    if re.fullmatch(r':[A-Za-z0-9_]+',line):targets[line]=len(lines)
+                    else:lines.append(line)
+                def rename(x):
+                    label=x.group()
+                    return '@pc'+str(targets[label]) if label in targets else label
+                return [re.sub(r'(?<![A-Za-z0-9_]):[A-Za-z0-9_]+',rename,line) for line in lines]
+            assert normal(pm)==normal(vm),(file,signature)
+        assert pa==va,file
+    print('PASS reassembled original engine round-trip: all classes/methods bytecode text unchanged except two verified guards and one dedicated pre-IME Back override')

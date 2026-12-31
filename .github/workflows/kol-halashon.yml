@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: ${{ inputs.input_asset_id != '965819222' && inputs.input_asset_id != '975006206' && inputs.input_asset_id != 'kolv2-navigation' && inputs.input_asset_id != 'kolv2-navigation-retest' }}
+    if: ${{ inputs.input_asset_id != '965819222' && inputs.input_asset_id != '975006206' && inputs.input_asset_id != 'kolv2-navigation' && !startsWith(inputs.input_asset_id, 'kolv2-navigation-retest:') }}
     name: Exact package-only rebuild and offline Android 11 launch
     permissions:
       contents: write
@@ -127,7 +127,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/kol-v2-input.xapk"
 
   kol-v2-navigation:
-    if: ${{ inputs.input_asset_id == 'kolv2-navigation' || inputs.input_asset_id == 'kolv2-navigation-retest' }}
+    if: ${{ inputs.input_asset_id == 'kolv2-navigation' || startsWith(inputs.input_asset_id, 'kolv2-navigation-retest:') }}
     name: Android 11 240x320 native keypad and ordinary app upgrade
     permissions:
       contents: read
@@ -149,12 +149,29 @@ jobs:
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           ffmpeg -version | head -1
+      - name: Restore pinned public tools and WebView archive
+        id: public-deps
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/kol-v2-public-deps
+          key: kol-v2-public-linux-x64-bt37-pt3704-emu17302827-api30r11p03-ecj342-apktool303-web159-c66024-v1
       - name: Verify pinned previous APK and test exact new candidate offline
         env:
+          PUBLIC_DEPS_CACHE: ${{ runner.temp }}/kol-v2-public-deps
           MODERN_WEBVIEW: '1'
-          RETEST_ARTIFACT: ${{ inputs.input_asset_id == 'kolv2-navigation-retest' && '18305757633' || '' }}
+          RETEST_SPEC: ${{ inputs.input_asset_id }}
           GH_TOKEN: ${{ github.token }}
         run: bash 'mod kol haloshon v2/navigation-ci.sh'
+      - name: Save complete checksum-verified public archives
+        id: public-ready
+        if: ${{ always() && steps.public-deps.outputs.cache-hit != 'true' }}
+        run: |
+          if test -f "$RUNNER_TEMP/kol-v2-public-deps/.verified-complete"; then echo 'ready=true' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        if: ${{ always() && steps.public-ready.outputs.ready == 'true' && steps.public-deps.outputs.cache-hit != 'true' }}
+        with:
+          path: ${{ runner.temp }}/kol-v2-public-deps
+          key: kol-v2-public-linux-x64-bt37-pt3704-emu17302827-api30r11p03-ecj342-apktool303-web159-c66024-v1
       - name: Retain QA candidate and synthetic proof, including failure evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -164,6 +181,9 @@ jobs:
             ${{ runner.temp }}/kol-v2-proof/baseline.txt
             ${{ runner.temp }}/kol-v2-proof/prior.txt
             ${{ runner.temp }}/kol-v2-proof/diagnostic.txt
+            ${{ runner.temp }}/kol-v2-proof/host.txt
+            ${{ runner.temp }}/kol-v2-proof/navigation.txt
+            ${{ runner.temp }}/kol-v2-proof/regression.txt
             ${{ runner.temp }}/kol-v2-proof/candidate.sha256
             ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.3-unsigned-candidate.apk
             ${{ runner.temp }}/kol-v2-proof/kolh2-0.0.3-unsigned-tested.apk
