@@ -48,7 +48,7 @@ curl -fsSL --retry 2 --max-time 120 https://github.com/REAndroid/APKEditor/relea
 curl -fsSL --retry 2 --max-time 120 https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar -o "$base/work/apktool.jar"
 python3 "$src/verify-merge.py" "$base/work/upstream.xapk" "$base/work/APKEditor.jar" "$bt" "$base/work/merged.apk"
 python3 "$src/package-baseline.py" "$base/work/merged.apk" "$base/work/renamed.apk"
-python3 "$src/remove-google-signin.py" "$base/work/renamed.apk" "$base/work/no-google.apk"
+python3 "$src/remove-google-signin.py" "$base/work/renamed.apk" "$base/work/apktool.jar" "$base/work/no-google.apk"
 mkdir "$base/work/splits"
 unzip -q "$base/work/upstream.xapk" '*.apk' -d "$base/work/splits"
 fetch https://dl.google.com/android/repository/platform-tools_r37.0.4-linux.zip platform-tools.zip 9562182 ea47cb02c83c6194957d618fe62c3d68bccd7f38
