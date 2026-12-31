@@ -487,7 +487,7 @@ public final class Journey extends Instrumentation {
    for(int i=0;i<l.getCount();i++){String title=rowTitle(l.getItemAtPosition(i));if(title.equals(label)){positions[1]=i;return;}if(positions[1]<0&&title.contains(label))positions[1]=i;}
   });return positions;
  }
- void choose(Activity a,String label){awaitText(a,label);for(int i=0;i<32;i++){int[] p=positions(a,label);if(p[1]<0)throw new AssertionError("missing row "+label);if(p[0]==p[1]){key(KeyEvent.KEYCODE_DPAD_CENTER);return;}key(p[0]<p[1]?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);}throw new AssertionError("couldn't focus "+label);}
+ void choose(Activity a,String label){awaitText(a,label);long focusUntil=SystemClock.uptimeMillis()+5000;AtomicReference<Boolean> focused=new AtomicReference<>(false);while(SystemClock.uptimeMillis()<focusUntil){runOnMainSync(()->focused.set(a.hasWindowFocus()));if(focused.get())break;sleep(100);}check(focused.get(),"actual activity window focus before selecting "+label);for(int i=0;i<32;i++){int[] p=positions(a,label);if(p[1]<0)throw new AssertionError("missing row "+label);if(p[0]==p[1]){key(KeyEvent.KEYCODE_DPAD_CENTER);return;}key(p[0]<p[1]?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);}throw new AssertionError("couldn't focus "+label);}
  int pageColor(Activity a){AtomicReference<Integer> color=new AtomicReference<>(0);runOnMainSync(()->{android.view.ViewGroup content=a.findViewById(android.R.id.content);if(content!=null&&content.getChildCount()>0&&content.getChildAt(0).getBackground() instanceof android.graphics.drawable.ColorDrawable)color.set(((android.graphics.drawable.ColorDrawable)content.getChildAt(0).getBackground()).getColor());});return color.get();}
  boolean currentDialogTitle(String text){
   try{
