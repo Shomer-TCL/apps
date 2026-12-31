@@ -78,6 +78,10 @@ jobs:
       - name: Verify native candidate entirely offline in guest
         env:
           KOL_CACHE: ${{ runner.temp }}/kol-public-downloads
+          KOL_RETAINED_ARTIFACT: ${{ startsWith(github.event.head_commit.message, 'Retest 0.1.7 retained build') && '18343237670' || '' }}
+          KOL_RETAINED_ARCHIVE_SHA: "a9b849ac1ca46822648bc48e9e8a5056a5f1ffc7fe570b94f7899f52e1c4be4b"
+          KOL_RETAINED_SOURCE: "c16ed9dc0369710e297a510a7c800644ffbbe797"
+          KOL_ACTION_TOKEN: ${{ startsWith(github.event.head_commit.message, 'Retest 0.1.7 retained build') && github.token || '' }}
         run: bash 'mod kol haloshon/native/ci-native.sh'
       - name: Upload synthetic-tested unsigned review candidate only
         if: ${{ success() }}

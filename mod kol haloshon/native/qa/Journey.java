@@ -108,7 +108,7 @@ public final class Journey extends Instrumentation {
  void verifyWholeSession()throws Exception{
   Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);String log=(String)report.invoke(null);
   check(log.contains("app session opened")&&log.contains("screen enter=home")&&log.contains("screen enter=live-list")&&log.contains("native player created")&&log.contains("hosted player created")&&log.contains("switch from=resolver to=standard result=attempt")&&log.contains("first_video_frame"),"whole-app log retains opening, navigation, hosted and multiple playback/route events");
-  check(log.contains("Session opened UTC:")&&log.contains("Report generated UTC:")&&log.contains("0.1.7 (7)"),"diagnostics self-identifies build and timestamps");
+  check(log.contains("Session opened UTC:")&&log.contains("Report generated UTC:")&&log.contains("0.1.7 (8)"),"diagnostics self-identifies build and timestamps");
   check(!log.contains("Synthetic lecture")&&!log.contains("Synthetic video")&&!log.contains("12345678")&&!log.contains("http://")&&!log.contains("qa.mp3")&&!log.contains("search=sample"),"whole-session log excludes private titles ids search and URLs");
   key(KeyEvent.KEYCODE_F1);choose(home,"Export diagnostics");
   File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File exported=awaitLogFile(downloads,"Kol-Haloshon-session-0.1.7-");
@@ -167,10 +167,21 @@ public final class Journey extends Instrumentation {
   // No network media. A synthetic provider-origin document verifies DOM control
   // wiring independently of actual provider player/codec compatibility.
   String html="<html><body><video id='m'></video><script>var m=document.getElementById('m');var pos=23,p=true;Object.defineProperties(m,{currentTime:{get:function(){return pos},set:function(v){pos=v}},duration:{get:function(){return 120}},readyState:{get:function(){return 4}},paused:{get:function(){return p}},seekable:{get:function(){return {length:1,start:function(){return 0},end:function(){return 120}}}}});m.play=function(){p=false;return Promise.resolve()};m.pause=function(){p=true};window.qaReady=true;</script></body></html>";
-  runOnMainSync(()->{try{web.stopLoading();failedField.setBoolean(hosted,false);web.loadDataWithBaseURL(page,html,"text/html","UTF-8",page);}catch(Exception t){throw new RuntimeException(t);}});
+  runOnMainSync(()->{try{
+   web.stopLoading();failedField.setBoolean(hosted,false);
+   // Fixture intercepts only this exact original provider URL; all other
+   // document/subresource requests receive an empty response. The production
+   // origin gate and actual Activity/controls are unchanged.
+   web.setWebViewClient(new android.webkit.WebViewClient(){@Override public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView v,android.webkit.WebResourceRequest req){
+    byte[] data=req.isForMainFrame()&&page.equals(req.getUrl().toString())?html.getBytes(java.nio.charset.StandardCharsets.UTF_8):new byte[0];return new android.webkit.WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(data));}});
+   web.loadUrl(page);
+  }catch(Exception t){throw new RuntimeException(t);}});
   long deadline=SystemClock.uptimeMillis()+8000;String js="";while(SystemClock.uptimeMillis()<deadline){js=hostedEval(web,"Boolean(window.qaReady)");if("true".equals(js))break;sleep(200);}check("true".equals(js),"synthetic hosted document ready");
-  runOnMainSync(()->{try{failedField.setBoolean(hosted,false);}catch(Exception e){throw new RuntimeException(e);}});
-  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(400);check("48".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"hosted physical right seeks recorded media");
+  Method canScript=hosted.getClass().getDeclaredMethod("canScript");canScript.setAccessible(true);AtomicReference<Boolean> allowedScript=new AtomicReference<>(false);
+  runOnMainSync(()->{try{failedField.setBoolean(hosted,false);allowedScript.set((Boolean)canScript.invoke(hosted));}catch(Exception e){throw new RuntimeException(e);}});
+  check(allowedScript.get(),"actual fixture provider URL meets unchanged production script gate");
+  awaitForeground(hosted,"synthetic hosted document");check("23".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"synthetic recorded starting time confirmed");
+  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(500);String moved=hostedEval(web,"Math.floor(document.getElementById('m').currentTime)");check("48".equals(moved),"hosted physical right seeks recorded media; observed "+moved);
   key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(400);check("false".equals(hostedEval(web,"document.getElementById('m').paused")),"hosted physical OK toggles playback");
   key(KeyEvent.KEYCODE_DPAD_UP);sleep(300);check(!textExists(hosted,"Synthetic public replay"),"hosted video fullscreen hides title");
   key(KeyEvent.KEYCODE_DPAD_UP);key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);check(hosted.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"hosted video physical rotate");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);
