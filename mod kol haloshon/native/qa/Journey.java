@@ -25,6 +25,8 @@ public final class Journey extends Instrumentation {
  void put(Object o,String field,Object value)throws Exception{o.getClass().getField(field).set(o,value);}
  void save(String name,Object value)throws Exception{File f=target.getDatabasePath(name);f.getParentFile().mkdirs();try(ObjectOutputStream o=new ObjectOutputStream(new FileOutputStream(f))){o.writeObject(value);}}
  void seed()throws Exception{
+  target.getSharedPreferences("KhlPrefsFile",0).edit().putString("language","E").commit();target.getSharedPreferences("ShomerNative",0).edit().putInt("theme",1).putBoolean("nativeArchiveRoute",true).commit();
+  Class<?> catalog=type("com.shomer.kolh.nativeui.Catalog");Constructor<?> ctor=catalog.getDeclaredConstructor(Context.class);ctor.setAccessible(true);Object cat=ctor.newInstance(target);Method install=catalog.getDeclaredMethod("installIfMissing");install.setAccessible(true);install.invoke(cat);check(target.getDatabasePath("AndroidKhlDb.sqlite").isFile(),"stable catalog initialized before upgrade");
   Object folder=object("com.khl.kiosk.FolderData");put(folder,"TreeID",1);put(folder,"Path","qa/legacy");put(folder,"PathDesc","Legacy folder");put(folder,"PromptDesc","Legacy folder");put(folder,"PromptDescEnglish","Legacy folder");put(folder,"Prompt","Legacy folder");put(folder,"TreeEdge",true);put(folder,"Video",false);put(folder,"Audio",true);
   Object b=type("com.khl.kiosk.BookmarkItem").getConstructor(type("com.khl.kiosk.FolderData"),type("com.khl.kiosk.FileData")).newInstance(folder,null);Hashtable<String,Object> bookmarks=new Hashtable<>();bookmarks.put("qa/legacy",b);save("bookmarks.xml",bookmarks);
   Object r=object("com.khl.kiosk.RecentFileItem");put(r,"Position",18000);put(r,"DisplayName","Audio QA, Synthetic audio");put(r,"LastSaved",new Date());Hashtable<String,Object> recent=new Hashtable<>();recent.put("Synthetic audio.mp3",r);save("recent_files.xml",recent);
@@ -36,48 +38,45 @@ public final class Journey extends Instrumentation {
  }
  Activity home,player;
  void journey()throws Exception{
-  target.getSharedPreferences("KhlPrefsFile",0).edit().putString("language","E").commit();
+  check(target.getSharedPreferences("ShomerNative",0).getInt("theme",0)==1,"stable pre-upgrade theme retained");injectSyntheticHardware();
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
   awaitDialogTitle("Player controls");key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(300);if(currentDialogTitle("Player controls"))key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Player controls"),"first app opening player guide dismisses");verifyVendorMenuBarGuard(home);check(target.getSharedPreferences("ShomerNative",0).getBoolean("playerGuide257",false),"one-time guide saved");
   injectProvider(home);
   checkCatalogFallback(home);checkWireBody();checkDownloadValidation();checkQueryCache();
-  expectText(home,"Browse archive");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
+  check(adapterTitle(home,"My library"),"native library entry");choose(home,"My library");choose(home,"Recently played");expectText(home,"No listening history yet");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  check(adapterTitle(home,"Browse archive"),"archive entry retained");check(adapterTitle(home,"Search")&&adapterTitle(home,"Live shiurim")&&adapterTitle(home,"Bookmarks")&&adapterTitle(home,"Downloads"),"home native entry points");
   key(KeyEvent.KEYCODE_F1);choose(home,"Theme");choose(home,"Shomer Dark");check(pageColor(home)==0xff0b0e13,"dark Shomer palette");choose(home,"Theme");choose(home,"Shomer Light");check(pageColor(home)==0xffe2ecf7,"light Shomer palette");key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video"),"all media actions available");choose(home,"Save bookmark");sleep(700);
-  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);expectText(home,"Browse archive");
+  choose(home,"Browse archive");awaitText(home,"Synthetic folder");choose(home,"Synthetic folder");awaitText(home,"Synthetic lecture");choose(home,"Synthetic lecture");expectText(home,"Play audio");check(adapterTitle(home,"Download audio")&&adapterTitle(home,"Play video")&&adapterTitle(home,"Download video")&&!adapterTitle(home,"Play video (alternate source)"),"actual archive media actions without experimental source menu");verifyProductionArchive();choose(home,"Save bookmark");sleep(700);
+  key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);check(adapterTitle(home,"Browse archive"),"archive entry retained");
   choose(home,"Bookmarks");awaitText(home,"Legacy folder");check(textExists(home,"Synthetic lecture")||adapterTitle(home,"Synthetic lecture"),"saved legacy and new bookmarks");key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Search");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");awaitText(home,"Synthetic audio-only folder");
+  choose(home,"Search");check(adapterTitle(home,"Quick search")&&adapterTitle(home,"Recent searches"),"quick search and recent queries available");choose(home,"Content languages");expectText(home,"English");key(KeyEvent.KEYCODE_BACK);choose(home,"Topic search");choose(home,"Search text");awaitDialogTitle("Topic search");sendStringSync("sample");sleep(300);pressDialogButton("OK");choose(home,"Search");awaitText(home,"Synthetic lecture");awaitText(home,"Synthetic audio-only folder");
   key(KeyEvent.KEYCODE_F1);choose(home,"Video only");awaitText(home,"Synthetic lecture");check(!adapterTitle(home,"Synthetic audio-only folder"),"video-only excludes hydrated audio folder");
   key(KeyEvent.KEYCODE_F1);choose(home,"Show audio & video");awaitText(home,"Synthetic audio-only folder");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  check(target.getSharedPreferences("ShomerNative",0).getString("searchHistory","[]").contains("sample"),"search history retained");choose(home,"Daf HaYomi");awaitText(home,"Daily feed unavailable");awaitText(home,"Synthetic lecture");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
   choose(home,"Live shiurim");check(!adapterTitle(home,"Audio source")&&!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Live video quality"),"obsolete live routes removed and no audio quality clutter");choose(home,"Mode");check(!adapterTitle(home,"Live connection")&&!adapterTitle(home,"Audio source")&&!adapterTitle(home,"Live video quality"),"current audio replay mode retained");choose(home,"Select shiur");awaitText(home,"Synthetic audio replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");choose(home,"Select shiur");awaitText(home,"Synthetic locked");choose(home,"Synthetic locked");awaitDialogTitle("Enter access code");for(int back=0;back<3&&currentDialogTitle("Enter access code");back++)key(KeyEvent.KEYCODE_BACK);check(!currentDialogTitle("Enter access code"),"protected dialog dismissed without code");key(KeyEvent.KEYCODE_BACK);
   choose(home,"Select shiur");awaitText(home,"Synthetic audio alias");ActivityMonitor am=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio alias");player=waitForMonitorWithTimeout(am,10000);check(player!=null,"current audio alias selected through native menu");
   long audioDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<audioDeadline)sleep(100);check(server()!=null,"fenced audio service started");sleep(400);
   Object audioService=server();Field audioSpec=audioService.getClass().getDeclaredField("spec");audioSpec.setAccessible(true);Object audio=audioSpec.get(audioService);check(audio!=null,"current audio selection has session spec");Field audSource=audio.getClass().getDeclaredField("source");audSource.setAccessible(true);check(audSource.get(audio).equals("https://streaming.kolhalashon.com/LiveAudio/khl4321/playlist.m3u8"),"native audio starts exact proven HTTPS path");
-  Method audioDiag=audioService.getClass().getDeclaredMethod("diagnosticReason",audio.getClass(),String.class,String.class,String.class);audioDiag.setAccessible(true);
-  String audioValue=(String)audioDiag.invoke(null,audio,"io","prepare callback","MediaPlayer 1/-1004");check(audioValue.equals("io|HTTPS HLS / alias / prepare callback / MediaPlayer 1/-1004"),"audio diagnostic shares redacted failure detail");
-  fakeFailure(audioValue);awaitText(player,"Connection error");Method audioDetails=player.getClass().getDeclaredMethod("errorDetails",String.class);audioDetails.setAccessible(true);String audioDisplayed=(String)audioDetails.invoke(player,audioValue);check(audioDisplayed.contains("MediaPlayer 1/-1004")&&!audioDisplayed.contains("~khl4321"),"audio Details exposes code but not ID");
+  fakeFailure("io");awaitText(player,"Connection error");
   checkHostedFallback(false);key(KeyEvent.KEYCODE_BACK);
-  choose(home,"Format");check(adapterTitle(home,"Live video quality")&&target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==0,"video quality defaults low");choose(home,"Live video quality");check(target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==1,"quality auto selectable");choose(home,"Live video quality");check(target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==2,"higher quality selectable");choose(home,"Live video quality");check(target.getSharedPreferences("ShomerNative",0).getInt("liveVideoQuality",0)==0,"low selectable again");choose(home,"Live video quality");choose(home,"Select shiur");awaitText(home,"Synthetic video alias");ActivityMonitor lm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Format");check(!adapterTitle(home,"Live video quality")&&!adapterTitle(home,"Archive video source"),"automatic device quality; no user route/quality preference");choose(home,"Select shiur");awaitText(home,"Synthetic video alias");ActivityMonitor lm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic video alias");player=waitForMonitorWithTimeout(lm,10000);check(player!=null,"live video alias selected through native menu");
   long liveDeadline=SystemClock.uptimeMillis()+5000;while(server()==null&&SystemClock.uptimeMillis()<liveDeadline)sleep(100);check(server()!=null,"fenced live service started");sleep(400);
   Object liveService=server();Field liveSpec=liveService.getClass().getDeclaredField("spec");liveSpec.setAccessible(true);
   Object selected=liveSpec.get(liveService);check(selected!=null,"live selection has session spec");Field vidSource=selected.getClass().getDeclaredField("source");vidSource.setAccessible(true);check(vidSource.get(selected).equals("https://streaming.kolhalashon.com/live/khl1234/playlist.m3u8"),"native video starts exact proven HTTPS path");
-  Method diagnostic=liveService.getClass().getDeclaredMethod("diagnosticReason",selected.getClass(),String.class,String.class,String.class);diagnostic.setAccessible(true);
-  String diagnosticValue=(String)diagnostic.invoke(null,selected,"io","prepare callback","MediaPlayer 1/-1004");
-  check(diagnosticValue.equals("io|HTTPS HLS / alias / prepare callback / MediaPlayer 1/-1004"),"live diagnostic redacts alias value and identifies native error");
-  fakeFailure(diagnosticValue);awaitText(player,"Connection error");Method details=player.getClass().getDeclaredMethod("errorDetails",String.class);details.setAccessible(true);String displayed=(String)details.invoke(player,diagnosticValue);check(displayed.contains("Connection error")&&displayed.contains("MediaPlayer 1/-1004")&&!displayed.contains("~khl1234"),"visible Details text contains classified redacted native failure");
+  fakeFailure("io");awaitText(player,"Connection error");
   checkHostedFallback(true);key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  verifyReplaySource();
   checkHlsDecoder("audio");checkHlsDecoder("video");
   choose(home,"Downloads");awaitText(home,"Download status");choose(home,"Download status");awaitText(home,"Legacy queue fixture");key(KeyEvent.KEYCODE_BACK);awaitText(home,"Audio QA");
   choose(home,"Audio QA");awaitText(home,"Synthetic audio.mp3");
   ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"audio launched");awaitText(player,"Playing");check(snapshotPosition()>=16000,"legacy resume position imported");
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Paused");int before=snapshotPosition();key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(800);int after=snapshotPosition();check(after>=before+18000,"physical +25 seconds seek");
-  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);touchSeek(.45f);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");
+  key(KeyEvent.KEYCODE_DPAD_LEFT);sleep(800);check(snapshotPosition()<after-18000,"physical -25 seconds seek");heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,1100,false);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,800,true);heldSeek(KeyEvent.KEYCODE_DPAD_LEFT,850,false);touchSeek(.45f);key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(600);key(KeyEvent.KEYCODE_F2);sleep(800);awaitText(home,"Synthetic audio.mp3");check(target.getSharedPreferences("ShomerListeningHistory",0).getString("entries","[]").contains("Synthetic audio"),"recent local playback persisted");
   ActivityMonitor again=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(again,10000);check(player!=null,"audio reopened");awaitText(player,"Playing");check(snapshotPosition()>=35000,"newly saved position resumed");
-  long audioSession=sessionId();dispatchNotificationAction("stop",audioSession-1);awaitText(player,"Playing");check(sessionId()==audioSession,"stale notification cannot stop selected media");
+  long audioSession=sessionId();serviceCommand("speed",125);sleep(300);check(sessionId()==audioSession,"speed change retains decoder session");serviceCommand("speed",100);serviceCommand("sleep",15);serviceCommand("sleep",0);dispatchNotificationAction("stop",audioSession-1);awaitText(player,"Playing");check(sessionId()==audioSession,"stale notification cannot stop selected media");
   fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);awaitText(player,"Paused");int ringPosition=snapshotPosition();
   fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);fakeCallState(android.telephony.TelephonyManager.CALL_STATE_IDLE);awaitText(player,"Playing");check(snapshotPosition()>=ringPosition-1500,"ignored/duplicate ringing resumes existing audio");
   fakeCallState(android.telephony.TelephonyManager.CALL_STATE_RINGING);awaitText(player,"Paused");fakeCallState(android.telephony.TelephonyManager.CALL_STATE_OFFHOOK);fakeCallState(android.telephony.TelephonyManager.CALL_STATE_IDLE);sleep(500);awaitText(player,"Paused");
@@ -88,6 +87,7 @@ public final class Journey extends Instrumentation {
   key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(sessionId()!=audioSession&&snapshotPosition()>=beforeFailure-3000,"explicit retry restarts authorized media after service removal, preserving progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);key(KeyEvent.KEYCODE_BACK);awaitText(home,"Video QA");
   choose(home,"Video QA");awaitText(home,"Synthetic video.mp4");ActivityMonitor vm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic video.mp4");player=waitForMonitorWithTimeout(vm,10000);check(player!=null,"video launched");verifyVendorMenuBarGuard(player);verifyPlaybackTimeouts();awaitText(player,"Playing");check(textExists(player,"Options")&&textExists(player,"Back"),"video softkeys visible");check(pageColor(player)==0xffe2ecf7,"light video title background");assertPlayerLayout();
+  verifyVideoSeek();
   key(KeyEvent.KEYCODE_DPAD_RIGHT);long seekDeadline=SystemClock.uptimeMillis()+5000;while(snapshotPosition()<20000&&SystemClock.uptimeMillis()<seekDeadline)sleep(180);int videoPos=snapshotPosition();check(videoPos>=20000,"video direct seek at "+videoPos);
   Object surface=playerSurface(),media=decoder();long session=sessionId();key(KeyEvent.KEYCODE_DPAD_UP);sleep(700);check(!textExists(player,"Synthetic video"),"up hides title");assertPlayerLayout();check(playerSurface()==surface&&decoder()==media&&sessionId()==session&&snapshotPosition()>=videoPos-2000,"fullscreen keeps video surface decoder timeline");
   heldSeek(KeyEvent.KEYCODE_DPAD_RIGHT,900,false);key(KeyEvent.KEYCODE_DPAD_UP);awaitText(player,"Synthetic video");sameVideo(surface,media,session,videoPos,true);
@@ -100,6 +100,120 @@ public final class Journey extends Instrumentation {
   int duration=snapshotInt("duration");check(duration>10000,"synthetic clip length");serviceCommand("seek",duration-1500);awaitText(player,"Finished");
   check(!snapshotSeekable(),"completed decoder cannot seek");key(KeyEvent.KEYCODE_DPAD_CENTER);awaitText(player,"Playing");check(snapshotPosition()<10000,"immediate replay after completion starts at zero, not stale progress");
   key(KeyEvent.KEYCODE_BACK);sleep(400);
+  verifyLocalUnsupported();verifyNoDiagnostics();
+ }
+ void verifyLocalUnsupported()throws Exception{
+  awaitText(home,"Synthetic video.mp4");ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Unsupported synthetic video.mp4");Activity rejected=waitForMonitorWithTimeout(monitor,10000);check(rejected!=null,"local 1080p synthetic video opened for admission");awaitForeground(rejected,"local unsupported video");awaitDialogTitle("Unsupported video");check(currentDialogTitle("1080p")&&!currentDialogTitle("Download video"),"actual local 1080p size callback rejected, no duplicate download option");pressDialogButton("OK");key(KeyEvent.KEYCODE_F2);sleep(350);awaitText(home,"Synthetic video.mp4");
+ }
+ void verifyNoDiagnostics()throws Exception{
+  for(String name:new String[]{"PlaybackDiagnostics","SessionLog"}){boolean missing=false;try{type("com.shomer.kolh.nativeui."+name);}catch(ClassNotFoundException e){missing=true;}check(missing,"diagnostic class absent: "+name);}
+  key(KeyEvent.KEYCODE_F1);check(!adapterTitle(home,"Export diagnostics")&&!adapterTitle(home,"Export previous diagnostics"),"Home has no diagnostic export");key(KeyEvent.KEYCODE_BACK);check(!new File(target.getFilesDir(),"diagnostic-current.log").exists(),"no persistent debug ledger");
+ }
+ void injectSyntheticHardware()throws Exception{
+  Class<?> vc=type("com.shomer.kolh.nativeui.VideoCapabilities"),probeType=type("com.shomer.kolh.nativeui.VideoCapabilities$Probe");Field field=vc.getDeclaredField("probe");field.setAccessible(true);
+  Method real=vc.getDeclaredMethod("realHardware",String.class,int.class,int.class,double.class,int.class,int.class);real.setAccessible(true);
+  Object probe=Proxy.newProxyInstance(target.getClassLoader(),new Class<?>[]{probeType},(o,m,args)->{int w=(Integer)args[1],h=(Integer)args[2];if("video/avc".equals(args[0])&&Math.max(w,h)<=1280&&Math.min(w,h)<=720)return 1;return real.invoke(null,args);});field.set(null,probe);Class<?> policy=type("com.shomer.kolh.nativeui.QualityPolicy");Method cap=policy.getDeclaredMethod("limit",int.class,int.class);cap.setAccessible(true);Field cache=vc.getDeclaredField("cached");cache.setAccessible(true);cache.set(null,cap.invoke(null,720,30));
+ }
+ void verifyReplaySource()throws Exception{
+  choose(home,"Live shiurim");choose(home,"Mode");check(!adapterTitle(home,"Archive video source")&&!adapterTitle(home,"Live video quality"),"replay no experimental sources or quality controls");
+  choose(home,"Select shiur");awaitText(home,"Synthetic public replay");ActivityMonitor nativeRoute=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Synthetic public replay");Activity nativePlayer=waitForMonitorWithTimeout(nativeRoute,10000);
+  check(nativePlayer!=null&&"https://www.kolhashiurim.com/qa.mp4".equals(nativePlayer.getIntent().getStringExtra("source"))&&nativePlayer.getIntent().getBooleanExtra("publicNumericReplay",false)&&!nativePlayer.getIntent().getBooleanExtra("live",true),"public numeric recorded replay uses finite resolver route by default");
+  awaitForeground(nativePlayer,"numeric replay");sleep(300);Activity restored=verifyRecordedHosted(nativePlayer);awaitForeground(restored,"native replay return");key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");
+  choose(home,"Synthetic protected replay");awaitDialogTitle("Enter access code");for(int k=0;k<3&&currentDialogTitle("Enter access code");k++)key(KeyEvent.KEYCODE_BACK);
+  check(!currentDialogTitle("Enter access code"),"protected replay still requires admission");ActivityMonitor original=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
+  choose(home,"Synthetic legacy replay");Activity old=waitForMonitorWithTimeout(original,10000);check(old!=null&&!old.getIntent().getBooleanExtra("publicNumericReplay",false)&&"http://mp4.kolhashiurim.com/live/1234/1234file.mp4".equals(old.getIntent().getStringExtra("source")),"legacy replay original route");
+  awaitForeground(old,"legacy replay");key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(!currentDialogTitle("Open hosted player")&&!currentDialogTitle("Try standard video route"),"legacy replay no invented alternatives");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");key(KeyEvent.KEYCODE_BACK);key(KeyEvent.KEYCODE_BACK);
+  key(KeyEvent.KEYCODE_F1);choose(home,"Settings");check(adapterTitle(home,"Default player")&&!adapterTitle(home,"Media route")&&!adapterTitle(home,"Maximum video quality"),"only default player setting, no quality max or raw route");
+  choose(home,"Default player");check(target.getSharedPreferences("ShomerNative",0).getBoolean("defaultHostedPlayer",false),"hosted default setting saved");
+  key(KeyEvent.KEYCODE_BACK);choose(home,"Live shiurim");check(!adapterTitle(home,"Live video quality"),"live quality automatic");choose(home,"Select shiur");awaitText(home,"Synthetic public replay");
+  ActivityMonitor hosted=addMonitor("com.shomer.kolh.nativeui.HostedPlayerActivity",null,false);choose(home,"Synthetic public replay");Activity direct=waitForMonitorWithTimeout(hosted,10000);check(direct!=null&&direct.getIntent().getStringExtra("page").endsWith("&FileType=Video&Live=true&LiveArchive=True"),"hosted default directly opens original recorded route");awaitForeground(direct,"default hosted");key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Synthetic public replay");key(KeyEvent.KEYCODE_BACK);choose(home,"Mode");key(KeyEvent.KEYCODE_BACK);
+  key(KeyEvent.KEYCODE_F1);choose(home,"Settings");choose(home,"Default player");check(!target.getSharedPreferences("ShomerNative",0).getBoolean("defaultHostedPlayer",true),"native default restored");key(KeyEvent.KEYCODE_BACK);
+ }
+ Activity verifyRecordedHosted(Activity nativePlayer)throws Exception{
+  // Fixture only: the authorized numeric replay was selected via Home and the
+  // guest cannot fetch provider media. Simulate a saved native VOD time.
+  Object svc=server();Field wf=svc.getClass().getDeclaredField("work");wf.setAccessible(true);Handler w=(Handler)wf.get(svc);
+  Field pf=svc.getClass().getDeclaredField("pos");pf.setAccessible(true);Method publish=svc.getClass().getDeclaredMethod("publish");publish.setAccessible(true);
+  java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> error=new AtomicReference<>();
+  w.post(()->{try{pf.setInt(svc,23000);publish.invoke(svc);}catch(Throwable t){error.set(t);}finally{ready.countDown();}});check(ready.await(3,java.util.concurrent.TimeUnit.SECONDS)&&error.get()==null,"synthetic native recorded timestamp seeded");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Open hosted player"),"authorized numeric replay exposes hosted fallback");
+  ActivityMonitor hm=addMonitor("com.shomer.kolh.nativeui.HostedPlayerActivity",null,false);check(clickDialogItem("Open hosted player"),"open dedicated recorded hosted player");
+  Activity hosted=waitForMonitorWithTimeout(hm,10000);check(hosted!=null,"hosted recorded activity opened");awaitForeground(hosted,"recorded hosted player");
+  String page=hosted.getIntent().getStringExtra("page");
+  check(page.equals("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=12345678&Position=23000&FileType=Video&Live=true&LiveArchive=True"),"exact original hosted replay URI with retained timestamp");
+  Field webField=hosted.getClass().getDeclaredField("web"),failedField=hosted.getClass().getDeclaredField("pageFailed");webField.setAccessible(true);failedField.setAccessible(true);
+  android.webkit.WebView web=(android.webkit.WebView)webField.get(hosted);
+  // No network media. A synthetic provider-origin document verifies DOM control
+  // wiring independently of actual provider player/codec compatibility.
+  String html="<html><body><video id='m'></video><script>var m=document.getElementById('m');var pos=23,p=true;Object.defineProperties(m,{currentTime:{get:function(){return pos},set:function(v){pos=v}},duration:{get:function(){return 120}},readyState:{get:function(){return 4}},paused:{get:function(){return p}},seekable:{get:function(){return {length:1,start:function(){return 0},end:function(){return 120}}}}});m.play=function(){p=false;return Promise.resolve()};m.pause=function(){p=true};window.qaReady=true;</script></body></html>";
+  runOnMainSync(()->{try{
+   web.stopLoading();failedField.setBoolean(hosted,false);
+   // Fixture intercepts only this exact original provider URL; all other
+   // document/subresource requests receive an empty response. The production
+   // origin gate and actual Activity/controls are unchanged.
+   web.setWebViewClient(new android.webkit.WebViewClient(){@Override public android.webkit.WebResourceResponse shouldInterceptRequest(android.webkit.WebView v,android.webkit.WebResourceRequest req){
+    byte[] data=req.isForMainFrame()&&page.equals(req.getUrl().toString())?html.getBytes(java.nio.charset.StandardCharsets.UTF_8):new byte[0];return new android.webkit.WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(data));}});
+   web.loadUrl(page);
+  }catch(Exception t){throw new RuntimeException(t);}});
+  long deadline=SystemClock.uptimeMillis()+8000;String js="";while(SystemClock.uptimeMillis()<deadline){js=hostedEval(web,"Boolean(window.qaReady)");if("true".equals(js))break;sleep(200);}check("true".equals(js),"synthetic hosted document ready");
+  Method canScript=hosted.getClass().getDeclaredMethod("canScript");canScript.setAccessible(true);AtomicReference<Boolean> allowedScript=new AtomicReference<>(false);
+  runOnMainSync(()->{try{failedField.setBoolean(hosted,false);allowedScript.set((Boolean)canScript.invoke(hosted));}catch(Exception e){throw new RuntimeException(e);}});
+  check(allowedScript.get(),"actual fixture provider URL meets unchanged production script gate");
+  awaitForeground(hosted,"synthetic hosted document");check("23".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"synthetic recorded starting time confirmed");
+  key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(500);String moved=hostedEval(web,"Math.floor(document.getElementById('m').currentTime)");check("48".equals(moved),"hosted physical right seeks recorded media; observed "+moved);
+  key(KeyEvent.KEYCODE_DPAD_CENTER);sleep(400);check("false".equals(hostedEval(web,"document.getElementById('m').paused")),"hosted physical OK toggles playback");
+  key(KeyEvent.KEYCODE_DPAD_UP);sleep(300);check(!textExists(hosted,"Synthetic public replay"),"hosted video fullscreen hides title");
+  key(KeyEvent.KEYCODE_DPAD_UP);key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);check(hosted.getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,"hosted video physical rotate");key(KeyEvent.KEYCODE_DPAD_DOWN);sleep(600);
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Hosted player options");check(currentDialogTitle("Go to time")&&currentDialogTitle("Start over")&&currentDialogTitle("Return to native player") ,"hosted recorded controls and native return exposed");
+  check(clickDialogItem("Start over"),"hosted recorded restart action");sleep(400);check("0".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"hosted start over seeks to beginning");
+  awaitForeground(hosted,"hosted restart resumed");key(KeyEvent.KEYCODE_DPAD_RIGHT);sleep(400);check("25".equals(hostedEval(web,"Math.floor(document.getElementById('m').currentTime)")),"hosted right seek works after restart");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Hosted player options");
+  ActivityMonitor nm=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);check(clickDialogItem("Return to native player"),"explicit native return action");
+  Activity returned=waitForMonitorWithTimeout(nm,10000);check(returned!=null&&returned.getIntent().getIntExtra("hostedResumePosition",-1)==25000&&"https://www.kolhashiurim.com/qa.mp4".equals(returned.getIntent().getStringExtra("source")),"return native retains sampled timestamp and same authorized source");
+  return returned;
+ }
+ String hostedEval(android.webkit.WebView web,String script)throws Exception{
+  java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);AtomicReference<String> result=new AtomicReference<>("");
+  runOnMainSync(()->web.evaluateJavascript(script,r->{result.set(r);latch.countDown();}));
+  return latch.await(3,java.util.concurrent.TimeUnit.SECONDS)?result.get():"";
+ }
+ void verifyProductionArchive()throws Exception{
+  ActivityMonitor primary=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);choose(home,"Play video");Activity p=waitForMonitorWithTimeout(primary,10000);check(p!=null,"archive player opened");awaitForeground(p,"archive player");
+  check("http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=qa.mp3&FileType=video".equals(p.getIntent().getStringExtra("source"))&&!p.getIntent().getBooleanExtra("live",true)&&p.getIntent().getBooleanExtra("audioAvailable",false),"ordinary archive original standard route and genuine audio metadata");
+  int countBefore=ownedDownloadCount();sleep(300);rejectKnown1080();awaitDialogTitle("Unsupported video");check(currentDialogTitle("1080p")&&currentDialogTitle("720p")&&currentDialogTitle("Download video"),"known unsupported recorded video clear error/download option");
+  pressDialogButton("OK");check(ownedDownloadCount()==countBefore,"no automatic download on unsupported failure");key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(currentDialogTitle("Download video")&&currentDialogTitle("Listen to audio")&&!currentDialogTitle("Playback diagnostics"),"explicit authorized audio/download options only");
+  injectDownloadSize();check(clickDialogItem("Download video"),"physical explicit download option");awaitDialogTitle("Download video?");pressDialogButton("Cancel");check(ownedDownloadCount()==countBefore,"cancelling confirmation queues nothing");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(clickDialogItem("Download video"),"explicit recorded download again");awaitDialogTitle("Download video?");pressDialogButton("Download");long queuedUntil=SystemClock.uptimeMillis()+5000;while(ownedDownloadCount()==countBefore&&SystemClock.uptimeMillis()<queuedUntil)sleep(150);check(ownedDownloadCount()==countBefore+1,"one authorized DownloadManager job only after confirmation");
+  key(KeyEvent.KEYCODE_F2);sleep(400);awaitText(home,"Play video");
+ }
+ void injectDownloadSize()throws Exception{
+  Class<?> downloads=type("com.shomer.kolh.nativeui.Downloads"),probe=type("com.shomer.kolh.nativeui.Downloads$SizeProbe");Field f=downloads.getDeclaredField("sizeProbe");f.setAccessible(true);
+  Object bounded=Proxy.newProxyInstance(target.getClassLoader(),new Class<?>[]{probe},(o,m,a)->{if(!"http://api.kolhalashon.com/Downloads/DownloadByFileID.aspx?FileID=qa.mp3&FileType=video".equals(a[0]))throw new AssertionError("wrong download route");return 1048576L;});f.set(null,bounded);
+ }
+ void rejectKnown1080()throws Exception{
+  Object svc=server();Field work=svc.getClass().getDeclaredField("work"),w=svc.getClass().getDeclaredField("width"),h=svc.getClass().getDeclaredField("height");work.setAccessible(true);w.setAccessible(true);h.setAccessible(true);
+  Method reject=svc.getClass().getDeclaredMethod("rejectVideo",android.media.MediaPlayer.class);reject.setAccessible(true);java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Boolean> denied=new AtomicReference<>(false);
+  ((Handler)work.get(svc)).post(()->{try{w.setInt(svc,1920);h.setInt(svc,1080);denied.set((Boolean)reject.invoke(svc,(Object)null));}catch(Exception e){throw new RuntimeException(e);}finally{done.countDown();}});check(done.await(3,java.util.concurrent.TimeUnit.SECONDS)&&denied.get(),"actual playback admission rejects known 1080p via chipset limit");
+ }
+ int ownedDownloadCount(){DownloadManager manager=(DownloadManager)target.getSystemService(Context.DOWNLOAD_SERVICE);try(android.database.Cursor c=manager.query(new DownloadManager.Query())){return c==null?0:c.getCount();}}
+ void verifyVideoSeek()throws Exception{
+  Class<?> service=type("com.shomer.kolh.nativeui.PlaybackService");Field inst=service.getDeclaredField("instance");inst.setAccessible(true);Object actual=inst.get(null);
+  Field specField=service.getDeclaredField("spec");specField.setAccessible(true);Object spec=specField.get(actual);
+  Field local=spec.getClass().getDeclaredField("local");local.setAccessible(true);
+  Field sequence=service.getDeclaredField("seekSequence");sequence.setAccessible(true);
+  Field workField=service.getDeclaredField("work");workField.setAccessible(true);Handler work=(Handler)workField.get(actual);
+  Method act=service.getDeclaredMethod("act",long.class,String.class,int.class);act.setAccessible(true);
+  long id=sessionId();long original=sequence.getLong(actual);
+  // Exercise streamed-video seek policy with the same actual offline decoder.
+  // No change to source, no network request, restore local classification after the seek.
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);AtomicReference<Throwable> err=new AtomicReference<>();
+  work.post(()->{try{local.setBoolean(spec,false);act.invoke(actual,id,"jump",1000);act.invoke(actual,id,"jump",1000);act.invoke(actual,id,"jump",1000);}catch(Throwable e){err.set(e);}finally{done.countDown();}});
+  check(done.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"stream seek burst accepted");
+  sleep(1100);check(sequence.getLong(actual)==original+1,"three quick stream seek commands dispatch one decoder seek");
+  java.util.concurrent.CountDownLatch restore=new java.util.concurrent.CountDownLatch(1);
+  work.post(()->{try{local.setBoolean(spec,true);}catch(Throwable e){err.set(e);}finally{restore.countDown();}});
+  check(restore.await(3,java.util.concurrent.TimeUnit.SECONDS)&&err.get()==null,"offline source classification restored");
+  serviceCommand("seek",0);sleep(700);
  }
  boolean clickDialogItem(String text){
   try{for(android.view.accessibility.AccessibilityWindowInfo window:getUiAutomation().getWindows()){
@@ -248,16 +362,21 @@ public final class Journey extends Instrumentation {
    else if(operation.startsWith("Search"))data="<SearchTopic><Folder>qa/path</Folder><EnglishSearchName>Example Rabbi</EnglishSearchName><FileName>qa.mp3</FileName></SearchTopic><SearchTopic><Folder>qa/audio</Folder><EnglishSearchName>Synthetic audio-only folder</EnglishSearchName><PromptName>Synthetic audio-only folder</PromptName></SearchTopic>"+file;
    else if(operation.equals("GetNewLiveAudioList2")&&"1".equals(((Map<?,?>)p[1]).get("Hozrim")))data="<string>Synthetic audio replay;12345678;@@@@@@</string>";
    else if(operation.equals("GetNewLiveAudioList2"))data="<string>Synthetic locked;qaAudio4321.mp3;1234</string><string>Synthetic audio alias;~khl4321;@@@@@@</string>";
+   else if(operation.equals("GetLiveVideoListWithAccessCode2")&&"1".equals(((Map<?,?>)p[1]).get("Hozrim")))data="<string>Synthetic public replay;12345678;@@@@@@</string><string>Synthetic protected replay;87654321;1234</string><string>Synthetic legacy replay;1234file.mp4;@@@@@@</string>";
    else if(operation.equals("GetLiveVideoListWithAccessCode2"))data="<string>Synthetic locked;qaVideo1234.mp4;1234</string><string>Synthetic video alias;~khl1234;@@@@@@</string>";
    else throw new AssertionError("unexpected fixture operation "+operation);
    return parse.invoke(null,new ByteArrayInputStream(("<Result>"+data+"</Result>").getBytes("UTF-8")));
   });
-  Constructor<?> ctor=provider.getDeclaredConstructor(transport);ctor.setAccessible(true);Object instance=ctor.newInstance(fake);Field field=a.getClass().getDeclaredField("provider");field.setAccessible(true);runOnMainSync(()->{try{field.set(a,instance);}catch(Exception e){throw new RuntimeException(e);}});
+  Class<?> resolver=type("com.shomer.kolh.nativeui.Provider$Resolver");
+  Object fakeResolver=Proxy.newProxyInstance(target.getClassLoader(),new Class<?>[]{resolver},(o,m,p)->{String route=(String)p[0];if(!route.startsWith("https://api.kolhalashon.com/iPhone/GetMediaURL.aspx?FileID="))throw new AssertionError("unexpected resolver route");return "https://www.kolhashiurim.com/qa.mp4";});
+  Constructor<?> ctor=provider.getDeclaredConstructor(transport,resolver);ctor.setAccessible(true);Object instance=ctor.newInstance(fake,fakeResolver);Field field=a.getClass().getDeclaredField("provider");field.setAccessible(true);runOnMainSync(()->{try{field.set(a,instance);}catch(Exception e){throw new RuntimeException(e);}});
  }
  void resume()throws Exception{
   Intent i=new Intent().setClassName(PKG,"com.shomer.kolh.nativeui.HomeActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);home=startActivitySync(i);waitIdle();
+  injectSyntheticHardware();
   choose(home,"Downloads");choose(home,"Audio QA");ActivityMonitor monitor=addMonitor("com.shomer.kolh.nativeui.PlayerActivity",null,false);
   choose(home,"Synthetic audio.mp3");player=waitForMonitorWithTimeout(monitor,10000);check(player!=null,"player reopened after process death");awaitText(player,"Playing");check(snapshotPosition()>=35000,"position persisted across process death");key(KeyEvent.KEYCODE_BACK);
+
  }
  void waitIdle(){waitForIdleSync();sleep(150);}
  void sleep(long ms){SystemClock.sleep(ms);}
@@ -322,7 +441,7 @@ public final class Journey extends Instrumentation {
   Class<?> svc=type("com.shomer.kolh.nativeui.PlaybackService");
   java.lang.reflect.Method prepare=svc.getDeclaredMethod("prepareLimitMs",boolean.class,boolean.class);prepare.setAccessible(true);
   java.lang.reflect.Method seek=svc.getDeclaredMethod("seekLimitMs",boolean.class);seek.setAccessible(true);
-  check(((Long)prepare.invoke(null,true,true))==25000L&&((Long)prepare.invoke(null,false,true))==150000L&&((Long)prepare.invoke(null,false,false))==90000L,"remote video/audio preparation timeout extended without delaying local files");
+  check(((Long)prepare.invoke(null,true,true))==25000L&&((Long)prepare.invoke(null,false,true))==60000L&&((Long)prepare.invoke(null,false,false))==90000L,"remote video/audio preparation timeout extended without delaying local files");
   check(((Long)seek.invoke(null,false))==30000L&&((Long)seek.invoke(null,true))==3000L,"remote seek waits longer than local seek");
  }
  Object playerSurface()throws Exception{Field f=player.getClass().getDeclaredField("surface");f.setAccessible(true);return f.get(player);}
@@ -369,7 +488,8 @@ public final class Journey extends Instrumentation {
    for(int i=0;i<l.getCount();i++){String title=rowTitle(l.getItemAtPosition(i));if(title.equals(label)){positions[1]=i;return;}if(positions[1]<0&&title.contains(label))positions[1]=i;}
   });return positions;
  }
- void choose(Activity a,String label){awaitText(a,label);for(int i=0;i<32;i++){int[] p=positions(a,label);if(p[1]<0)throw new AssertionError("missing row "+label);if(p[0]==p[1]){key(KeyEvent.KEYCODE_DPAD_CENTER);return;}key(p[0]<p[1]?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);}throw new AssertionError("couldn't focus "+label);}
+ void awaitForeground(Activity a,String label){long focusUntil=SystemClock.uptimeMillis()+5000;AtomicReference<Boolean> focused=new AtomicReference<>(false);while(SystemClock.uptimeMillis()<focusUntil){runOnMainSync(()->focused.set(a.hasWindowFocus()));if(focused.get())break;sleep(100);}check(focused.get(),"actual activity window focus before "+label);}
+ void choose(Activity a,String label){awaitText(a,label);awaitForeground(a,"selecting "+label);for(int i=0;i<32;i++){int[] p=positions(a,label);if(p[1]<0)throw new AssertionError("missing row "+label);if(p[0]==p[1]){key(KeyEvent.KEYCODE_DPAD_CENTER);return;}key(p[0]<p[1]?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);}throw new AssertionError("couldn't focus "+label);}
  int pageColor(Activity a){AtomicReference<Integer> color=new AtomicReference<>(0);runOnMainSync(()->{android.view.ViewGroup content=a.findViewById(android.R.id.content);if(content!=null&&content.getChildCount()>0&&content.getChildAt(0).getBackground() instanceof android.graphics.drawable.ColorDrawable)color.set(((android.graphics.drawable.ColorDrawable)content.getChildAt(0).getBackground()).getColor());});return color.get();}
  boolean currentDialogTitle(String text){
   try{

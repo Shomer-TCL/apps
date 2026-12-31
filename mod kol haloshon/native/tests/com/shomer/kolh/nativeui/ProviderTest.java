@@ -36,6 +36,8 @@ public final class ProviderTest {
   expect(nativeProvider.liveUri(numeric.get(0),"").endsWith("qa.mp4")&&resolved.get(1).contains("FileID=43004097&FileType=video"),"actual modern replay numeric ID resolves provider media");
   boolean replayRejected=false;try{nativeProvider.liveUri(numeric.get(1),"wrong");}catch(IOException e){replayRejected=true;}
   expect(replayRejected&&resolved.size()==2,"locked numeric replay never resolves before access admission");
+  expect(Provider.publicNumericVideoReplay(numeric.get(0))&&!Provider.publicNumericVideoReplay(numeric.get(1)),"alternate standard video route only for unprotected numeric video replay");
+
   String[] types={"TOPIC","RABBI","DAFYOMI","PARASHA","MOADIM","HH"},methods={"SearchTopicShort","SearchRabbi","SearchDafYomi","SearchParashaShort","SearchMoadimShort","SearchHH"};
   for(int i=0;i<types.length;i++){
    List<Provider.Hit> hits=p.search(types[i],"sample","Hebrew|English|Idish|Franch|Spanish|OtherLang",true,true,true,false);
@@ -76,6 +78,21 @@ public final class ProviderTest {
   expect(LiveHls.choose(master,variants.replace("high.m3u8","../khl1111/high.m3u8"),LiveHls.LOW).uri.equals(master),"never choose unrelated stream");
   expect(LiveHls.choose(master,variants.replace("BANDWIDTH=350000","BANDWIDTH=350000,AUDIO=\"audio\""),LiveHls.LOW).uri.equals(master),"preserve alternate audio rendition");
   expect(LiveHls.choose(master,"#EXTM3U\n#EXTINF:4.0,\nseg.ts",LiveHls.LOW).uri.equals(master),"media playlist has no selectable quality");
+  String rated=variants.replace("RESOLUTION=160x120","CODECS=\"avc1.42E01E,mp4a.40.2\",FRAME-RATE=25.0,RESOLUTION=160x120");
+  expect(LiveHls.choose(master,rated,LiveHls.LOW,(codec,w,h,fps)->w==160&&codec.equals("avc1.42E01E,mp4a.40.2")&&fps==25.0?LiveHls.UNSUPPORTED:LiveHls.SUPPORTED).uri.endsWith("/high.m3u8"),"unsupported low rendition skipped; quoted codecs and frame rate parsed");
+  expect(LiveHls.choose(master,variants,LiveHls.HIGH,(codec,w,h,fps)->w==480?LiveHls.UNSUPPORTED:LiveHls.SUPPORTED).uri.endsWith("/low.m3u8"),"high preference cannot select known incompatible size");
+  expect(LiveHls.choose(master,variants,LiveHls.LOW,(codec,w,h,fps)->LiveHls.UNSUPPORTED).uri==null,"all known incompatible preserves hosted fallback");
+  expect(LiveHls.choose(master,variants,LiveHls.LOW,(codec,w,h,fps)->LiveHls.UNKNOWN).uri.endsWith("/low.m3u8"),"unknown capability is not treated as incompatible");
+  expect(Provider.standardArchiveVideoUri("example-id").endsWith("FileID=example-id&FileType=video"),"known standard archive route");
+  expect(PlaybackPolicy.startupPosition(false,true,false,6106,90000)==0,"Flip 2 reported tiny video resume skips network seek");
+  expect(PlaybackPolicy.startupPosition(false,true,false,14999,90000)==0&&PlaybackPolicy.startupPosition(false,true,false,15000,90000)==15000,"bounded remote video resume skip");
+  expect(PlaybackPolicy.startupPosition(false,true,false,30000,90000)==30000,"nontrivial remote video resume retained");
+  expect(PlaybackPolicy.startupPosition(false,true,true,6106,90000)==6106,"local video exact resume unchanged");
+  expect(PlaybackPolicy.startupPosition(false,false,false,6106,90000)==6106,"remote audio exact resume unchanged");
+  expect(PlaybackPolicy.startupPosition(false,true,false,85000,90000)==0&&PlaybackPolicy.startupPosition(true,true,false,30000,90000)==0,"near-end and live reset unchanged");
+  expect(PlaybackPolicy.resolution(1920,1080).equals("full-hd")&&PlaybackPolicy.resolution(1080,1920).equals("full-hd"),"reported 1080p dimensions identified independent of orientation");
+  expect(PlaybackPolicy.resolution(0,0).equals("unknown")&&PlaybackPolicy.resolution(320,240).equals("below-hd"),"diagnostic resolution class not inferred without dimensions");
+
   expect(Provider.unnamedLive("05:04 -")&&!Provider.unnamedLive("05:04 - Example Rabbi"),"time-only live placeholder");
   expect(Provider.category("unknown","To search by Parshas Hashavua").equals("PARASHA"),"owner category label fallback");
   expect(Provider.category("Hebrew|MoadeyShanaDir","other").equals("MOADIM"),"original category path fallback");
@@ -93,6 +110,28 @@ public final class ProviderTest {
   expect(parse("<Response/>").rows.isEmpty(),"empty results");
   expect(parse("<Files><FileName>qa&amp;safe.mp3</FileName></Files>").rows.get(0).get("FileName").equals("qa&safe.mp3"),"entity decoding");
   boolean dtd=false;try{Provider.parse(new ByteArrayInputStream("<!DOCTYPE x [<!ENTITY e SYSTEM 'file:///not-read'>]><x><FileName>&e;</FileName></x>".getBytes(StandardCharsets.UTF_8)));}catch(Exception rejected){dtd=true;}expect(dtd,"DTD rejected before entity access");
+  String hostedReplay=HostedRoute.recorded("12345678",23000,true),hostedArchive=HostedRoute.recorded("12345678",23000,false);
+  expect(hostedReplay.equals("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=12345678&Position=23000&FileType=Video&Live=true&LiveArchive=True"),"exact original replay hosted flags and millisecond position");
+  expect(hostedArchive.equals("http://api.kolhalashon.com/New/Media/PhoneAppPlayer.aspx?FileID=12345678&Position=23000&FileType=Video"),"exact ordinary archive hosted route without live flags");
+  expect(HostedRoute.initial(hostedReplay,true,"replay")&&HostedRoute.initial(hostedArchive,true,"archive"),"recorded hosted route exact allowlist");
+  expect(!HostedRoute.initial(hostedReplay,true,"archive")&&!HostedRoute.initial(hostedArchive,true,"replay")&&!HostedRoute.initial(hostedReplay,true),"never confuse actual live, archive, replay modes");
+  expect(!HostedRoute.initial(hostedReplay+"&AccessCode=1234",true,"replay")&&!HostedRoute.initial(hostedReplay.replace("api.kolhalashon.com","evil.invalid"),true,"replay"),"reject additional parameters and non-provider host");
+  boolean badHostedId=false;try{HostedRoute.recorded("1234file.mp4",0,true);}catch(IOException e){badHostedId=true;}expect(badHostedId,"no hosted route for legacy or otherwise ineligible replay");
+  boolean badHostedPosition=false;try{HostedRoute.recorded("12345678",-1,false);}catch(IOException e){badHostedPosition=true;}expect(badHostedPosition&&!HostedRoute.initial(hostedReplay.replace("23000","2147483648"),true,"replay"),"recorded hosted timestamp validated");
+  QualityPolicy.Limit flip=QualityPolicy.limit(720,30);
+  expect(QualityPolicy.flip2("TCL","4058G","keka","keka")&&QualityPolicy.flip2("TCL","T408DL","x","y")&&!QualityPolicy.flip2("Other","Phone","demo","demo"),"verified Flip2 identifiers");
+  expect(QualityPolicy.dimensions(1280,720,30,flip)==QualityPolicy.OK,"720p30 admitted");
+  expect(QualityPolicy.dimensions(1920,1080,30,flip)==QualityPolicy.DEVICE,"1080p rejected");
+  expect(QualityPolicy.dimensions(720,1280,30,flip)==QualityPolicy.OK,"rotated 720p orientation independent");
+  expect(QualityPolicy.dimensions(1280,720,60,flip)==QualityPolicy.DEVICE,"60fps exceeds Flip2 measured performance limit");
+  expect(QualityPolicy.dimensions(0,0,0,flip)==QualityPolicy.UNKNOWN,"unknown dimensions are not falsely rejected");
+  expect(QualityPolicy.softwareName("OMX.google.h264.decoder")&&QualityPolicy.softwareName("c2.android.avc.decoder")&&!QualityPolicy.softwareName("OMX.MTK.VIDEO.DECODER.AVC"),"software-only decoder classification");
+  String deviceVariants="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=640x360\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720,FRAME-RATE=30\nmid.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1920x1080\nhigh.m3u8\n";
+  LiveHls.Compatibility onDevice=(codec,w,h,fps)->QualityPolicy.dimensions(w,h,fps,flip)==QualityPolicy.OK?LiveHls.SUPPORTED:QualityPolicy.dimensions(w,h,fps,flip)==QualityPolicy.UNKNOWN?LiveHls.UNKNOWN:LiveHls.UNSUPPORTED;
+  expect(LiveHls.choose(master,deviceVariants,LiveHls.AUTO,onDevice).uri.endsWith("/mid.m3u8"),"automatic picks highest actual compatible rendition");
+  expect(LiveHls.choose(master,deviceVariants.replace("640x360","1920x1080").replace("1280x720","1920x1080"),LiveHls.AUTO,onDevice).uri==null,"no compatible actual rendition means no playback");
+  expect(LiveHls.choose(master,"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000\nunknown.m3u8\n",LiveHls.AUTO,onDevice).uri.equals(master),"unknown manifest dimensions remain adaptive until media metadata");
+  expect(LiveHls.choose(master,deviceVariants.replace("BANDWIDTH=400000","BANDWIDTH=400000,AUDIO=\"audio\""),LiveHls.AUTO,onDevice).uri==null,"cannot safely strip alternate audio to evade known incompatible rendition");
   System.out.println("PASS "+checks+" synthetic provider contract checks (no network or playback)");
  }
 }

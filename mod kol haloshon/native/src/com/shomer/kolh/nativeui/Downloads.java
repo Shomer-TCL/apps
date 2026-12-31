@@ -40,6 +40,26 @@ final class Downloads {
    Set<String> ids=new HashSet<>(prefs.getStringSet("ids",Collections.emptySet()));ids.add(Long.toString(id));prefs.edit().putStringSet("ids",ids).putString("path-"+id,target.rel).apply();return id;
   }catch(RuntimeException e){throw new Fallback(target);}
  }
+ static boolean concreteVideo(String uri){
+  if(!Provider.trusted(uri))return false;try{URI u=new URI(uri);return ("http".equals(u.getScheme())||"https".equals(u.getScheme()))&&u.getPath().toLowerCase(Locale.ROOT).endsWith(".mp4");}catch(Exception e){return false;}
+ }
+ interface SizeProbe {long size(String source)throws Exception;}
+ private static volatile SizeProbe sizeProbe=Downloads::realVerifiedVideoSize;
+ static long verifiedVideoSize(String source)throws Exception{return sizeProbe.size(source);}
+ static long realVerifiedVideoSize(String source)throws Exception{
+  String uri=source;for(int hop=0;hop<4;hop++){
+   HttpURLConnection con=Provider.connection(uri);
+   try{con.setRequestMethod("HEAD");con.setConnectTimeout(8000);con.setReadTimeout(12000);int status=con.getResponseCode();
+    if(status>=300&&status<400){String location=con.getHeaderField("Location");if(location==null)throw new IOException("invalid download redirect");uri=new URL(new URL(uri),location).toString();continue;}
+    if(status!=200||con.getContentType()==null||con.getContentType().toLowerCase(Locale.ROOT).startsWith("audio/")||!mediaType(con.getContentType()))throw new IOException("download unavailable");
+    String len=con.getHeaderField("Content-Length");long size;try{size=Long.parseLong(len);}catch(Exception e){throw new IOException("unknown download size");}
+    if(size<=0)throw new IOException("unknown download size");return size;
+   }finally{con.disconnect();}
+  }throw new IOException("download redirect unavailable");
+ }
+ static boolean enoughVideoSpace(long size){
+  if(size<=0||size>Long.MAX_VALUE-20L*1024*1024)return false;File f=LegacyStore.root(true);while(!f.exists()&&f.getParentFile()!=null)f=f.getParentFile();return f.getUsableSpace()>size+20L*1024*1024;
+ }
  interface Progress {boolean cancelled();void update(long bytes,long total);}
  void direct(Target target,Progress progress)throws Exception{
   File parent=target.file.getParentFile();if(!parent.exists()&&!parent.mkdirs())throw new IOException("download storage unavailable");
