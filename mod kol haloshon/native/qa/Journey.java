@@ -123,8 +123,7 @@ public final class Journey extends Instrumentation {
   Method report=type("com.shomer.kolh.nativeui.PlaybackDiagnostics").getDeclaredMethod("report");report.setAccessible(true);
   String log=(String)report.invoke(null);check(log.contains("mode=sync")&&log.contains("seek_end")&&log.contains("tracks")&&log.contains("video_size="),"diagnostics record real video seek and tracks");
   check(!log.contains("Synthetic video")&&!log.contains("/sdcard/")&&!log.contains("http://"),"diagnostic excludes source, title and paths");
-  Method diag=player.getClass().getDeclaredMethod("diagnostics");diag.setAccessible(true);runOnMainSync(()->{try{diag.invoke(player);}catch(Exception e){throw new RuntimeException(e);}});
-  awaitDialogTitle("Playback diagnostics");pressDialogButton("Export TXT");
+  key(KeyEvent.KEYCODE_F1);awaitDialogTitle("Player options");check(clickDialogItem("Export diagnostics"),"direct export action available from player Options");
   File downloads=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);File[] reports=new File[0];long exportEnd=SystemClock.uptimeMillis()+5000;
   while(SystemClock.uptimeMillis()<exportEnd){reports=downloads.listFiles((d,n)->n.startsWith("Kol-Haloshon-playback-0.1.3-")&&n.endsWith(".txt"));if(reports!=null&&reports.length>0&&reports[0].length()>0)break;sleep(150);}
   check(reports!=null&&reports.length==1&&reports[0].length()>0,"real diagnostics TXT exported to Downloads");

@@ -194,6 +194,7 @@ public final class PlayerActivity extends Activity {
     private void options(){
         PlaybackService.Snapshot ss=PlaybackService.snapshot;java.util.List<String> items=new java.util.ArrayList<>();java.util.List<Runnable> actions=new java.util.ArrayList<>();
         items.add(t("Play / Pause","נגן / השהה"));actions.add(()->act("toggle",0));
+        items.add(t("Export diagnostics","ייצוא אבחון"));actions.add(this::exportDiagnostics);
         if(expected.live&&LiveHls.matches(expected.source,expected.key,expected.video)){items.add(t("Open hosted player","פתח נגן מקורי"));actions.add(this::openHostedFallback);}
         if(ss.seekable){items.add(t("Go to time","דלג לזמן"));actions.add(this::seekDialog);items.add(t("Start over","התחל מחדש"));actions.add(()->act("seek",0));}
         if(expected.video){items.add(t("Recover video","שחזר וידאו"));actions.add(()->act("recover-video",0));if(expected.archive&&!expected.local&&!expected.live&&expected.hd){items.add(t("Try standard quality","נסה איכות רגילה"));actions.add(this::standardVideo);}items.add(t("Full screen","מסך מלא"));actions.add(this::fullscreen);items.add(t("Rotate","סובב"));actions.add(this::rotate);}
